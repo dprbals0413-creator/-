@@ -2,7 +2,7 @@
 
 아동 자치회에서 나온 의견을 **등록하고, 함께 투표하고, 회의 결과까지 기록**하는 모바일 웹앱(PWA)입니다.
 
-- **앱 열기:** https://dprbals0413-creator.github.io/child-council-agenda/
+- **앱 열기:** https://dprbals0413-creator.github.io/-/
 - 별도 설치 파일 없이 위 주소를 열면 바로 쓸 수 있습니다.
 - 한 번 열어 두면 인터넷이 없어도 열립니다(서비스 워커).
 
