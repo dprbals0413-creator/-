@@ -1130,6 +1130,14 @@
     return '💡';
   }
   function isValidStatus(s){ return STATUSES.indexOf(s) !== -1; }
+  // 받침이 있으면 '으로', 없으면 '로'를 붙인다. (예: 논의중으로 / 완료로)
+  function withParticle(word){
+    var text = String(word == null ? '' : word);
+    if (!text) return text;
+    var code = text.charCodeAt(text.length - 1);
+    var hasJong = code >= 0xAC00 && code <= 0xD7A3 && ((code - 0xAC00) % 28) > 0;
+    return text + (hasJong ? '으로' : '로');
+  }
 
   /* ===================== 저장 ===================== */
   function save(){
@@ -1575,7 +1583,7 @@
       save();
       renderAll();
       renderDetail(detailOpenId);
-      toast('상태를 "' + next + '(으)로 바꿨어요.'.replace('(으)로', '로'), 'ok');
+      toast('상태를 "' + withParticle(next) + ' 바꿨어요.', 'ok');
       return;
     }
 
