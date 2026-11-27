@@ -198,6 +198,12 @@
     if (!bootWatched) {
       bootWatched = true;
       App.Api.onAuth(function (event, session) {
+        if (event === 'PASSWORD_RECOVERY') {
+          App.state.recoveryMode = true;
+          App.go('#/login?mode=reset');
+          App.render();
+          return;
+        }
         if (event === 'SIGNED_OUT') {
           App.state.profile = null; App.state.me = null;
           App.render();

@@ -39,7 +39,7 @@
     init: function () {
       if (Api.mode === 'supabase' && global.supabase && global.supabase.createClient) {
         Api.sb = global.supabase.createClient(CLEAN_URL, CLEAN_KEY, {
-          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
         });
       }
       return Api.mode;
@@ -52,8 +52,27 @@
     }
   };
 
+  const AUTH_MESSAGES = [
+    [/invalid login credentials/i, '이메일 또는 비밀번호가 맞지 않습니다.'],
+    [/email not confirmed/i, '이메일 인증이 필요합니다. 받은 메일의 인증 링크를 눌러 주세요.'],
+    [/user already registered/i, '이미 가입된 이메일입니다. 로그인해 주세요.'],
+    [/password should be at least (\d+)/i, '비밀번호가 너무 짧습니다. 6자 이상으로 정해 주세요.'],
+    [/unable to validate email address/i, '이메일 주소 형식을 확인해 주세요.'],
+    [/signups not allowed/i, '현재 회원가입이 막혀 있습니다. 관리자에게 문의해 주세요.'],
+    [/email rate limit exceeded|over_email_send_rate_limit/i, '메일 발송 횟수를 넘었습니다. 잠시 후 다시 시도해 주세요.'],
+    [/for security purposes.*(\d+) seconds/i, '잠시 후 다시 시도해 주세요.'],
+    [/failed to fetch|networkerror/i, '서버에 연결하지 못했습니다. 인터넷 연결과 Supabase 주소를 확인해 주세요.']
+  ];
+  function koAuthError(msg) {
+    for (let i = 0; i < AUTH_MESSAGES.length; i++) {
+      if (AUTH_MESSAGES[i][0].test(msg)) return AUTH_MESSAGES[i][1];
+    }
+    return msg;
+  }
+
   function fail(error) {
-    const msg = (error && (error.message || error.error_description || error.hint)) || '알 수 없는 오류가 발생했습니다.';
+    let msg = (error && (error.message || error.error_description || error.hint)) || '알 수 없는 오류가 발생했습니다.';
+    msg = koAuthError(msg);
     Api.lastError = msg;
     throw new Error(msg);
   }
@@ -120,6 +139,13 @@
     if (Api.mode === 'demo') return;
     const res = await Api.sb.auth.resetPasswordForEmail(email, { redirectTo: global.location.origin + global.location.pathname });
     if (res.error) fail(res.error);
+  };
+
+  Api.updatePassword = async function (newPassword) {
+    if (Api.mode === 'demo') return;
+    const res = await Api.sb.auth.updateUser({ password: newPassword });
+    if (res.error) fail(res.error);
+    return res.data;
   };
 
   /* =========================================================

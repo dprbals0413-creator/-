@@ -137,8 +137,58 @@
      AUTH
      ========================================================= */
   S.auth = async function (root, q) {
-    const mode = q.mode === 'signup' ? 'signup' : 'login';
+    const mode = (q.mode === 'reset' || App.state.recoveryMode) ? 'reset' : (q.mode === 'signup' ? 'signup' : 'login');
     const demo = App.Api.mode === 'demo';
+    if (mode === 'reset') {
+      root.innerHTML =
+        '<div class="auth-screen">' +
+          '<div class="auth-brand">' + App.logoSvg() +
+            '<h1>' + esc(App.Api.cfg.APP_NAME) + '</h1>' +
+            '<p>새 비밀번호를 설정해 주세요.</p>' +
+            '<span class="council">' + esc(App.Api.cfg.COUNCIL_NAME) + '</span>' +
+          '</div>' +
+          '<div class="auth-card">' +
+            '<form id="reset-form" novalidate>' +
+              '<div class="field"><label>새 비밀번호</label><div class="control">' + App.icon('lock') +
+                '<input id="rs-pw" type="password" placeholder="6자 이상" autocomplete="new-password"></div></div>' +
+              '<div class="field"><label>새 비밀번호 확인</label><div class="control">' + App.icon('lock') +
+                '<input id="rs-pw2" type="password" placeholder="다시 입력" autocomplete="new-password"></div></div>' +
+              '<button class="btn btn-primary btn-block" id="rs-go" type="submit">비밀번호 변경 후 로그인</button>' +
+            '</form>' +
+          '</div>' +
+          '<div class="auth-foot">© 2026 ' + esc(App.Api.cfg.COUNCIL_NAME) + ' · 아동자치회 문서 클라우드</div>' +
+        '</div>';
+      const rsGo = root.querySelector('#rs-go');
+      const pw1 = root.querySelector('#rs-pw');
+      const pw2 = root.querySelector('#rs-pw2');
+      root.querySelector('#reset-form').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        const p1 = pw1.value, p2 = pw2.value;
+        if (!p1 || p1.length < 6) { App.toast('비밀번호는 6자 이상으로 입력해 주세요.', 'err'); return; }
+        if (p1 !== p2) { App.toast('비밀번호가 서로 다릅니다.', 'err'); return; }
+        rsGo.disabled = true; rsGo.textContent = '변경 중…';
+        try {
+          await App.Api.updatePassword(p1);
+          App.state.recoveryMode = false;
+          App.toast('비밀번호가 변경되었습니다!', 'ok');
+          App.state.profile = await App.Api.me();
+          if (App.state.profile) {
+            App.state.me = { id: App.state.profile.id };
+            await App.reload();
+            App.startRealtime();
+            App.go('#/home');
+            await App.render();
+          } else {
+            App.go('#/login');
+            await App.render();
+          }
+        } catch (err) {
+          App.toast(err.message || '비밀번호를 변경하지 못했습니다.', 'err');
+          rsGo.disabled = false; rsGo.textContent = '비밀번호 변경 후 로그인';
+        }
+      });
+      return;
+    }
     root.innerHTML =
       '<div class="auth-screen">' +
         '<div class="auth-brand">' + App.logoSvg() +
