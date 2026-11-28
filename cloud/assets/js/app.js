@@ -18,20 +18,31 @@
   };
 
   App.perms = function (profile) {
-    const r = (profile && profile.role) || 'member';
-    const staff = ['admin', 'president', 'vice_president', 'secretary'].indexOf(r) >= 0;
+    const p = profile || {};
+    const r = p.role || 'member';
+    // 로그인 없이 들어온 방문자(is_guest)는 임원과 같은 쓰기 권한을 가진다.
+    // 영구 삭제·사용자 관리(역할 변경)는 로그인한 관리자·회장만 가능하다.
+    const guest = !!p.is_guest;
+    const staff = guest || ['admin', 'president', 'vice_president', 'secretary'].indexOf(r) >= 0;
     return {
       role: r,
+      guest: guest,
       staff: staff,
-      admin: r === 'admin',
+      admin: !guest && r === 'admin',
       canUpload: staff || r === 'treasurer',
       canWriteNotice: staff,
       canManageFolders: staff,
-      canPurge: r === 'admin' || r === 'president',
-      canManageUsers: r === 'admin',
+      canPurge: !guest && (r === 'admin' || r === 'president'),
+      canManageUsers: !guest && r === 'admin',
       canSeeTrash: staff,
       canCreateAgenda: staff
     };
+  };
+
+  // 화면에 보여 줄 역할 이름 (게스트는 '게스트')
+  App.roleName = function (profile) {
+    const p = profile || {};
+    return p.is_guest ? '게스트' : App.roleLabel(p.role);
   };
 
   App.go = function (hash) {
@@ -159,7 +170,7 @@
         '</nav>' +
         '<div class="s-user">' +
           '<div class="avatar single" style="width:34px;height:34px;font-size:14px">' + App.esc(App.initials(p.name)) + '</div>' +
-          '<div><div class="u-n">' + App.esc(p.name || '') + '</div><div class="u-r">' + App.roleLabel(p.role) + '</div></div>' +
+          '<div><div class="u-n">' + App.esc(p.name || '') + '</div><div class="u-r">' + App.roleName(p) + '</div></div>' +
         '</div>' +
       '</aside>' +
       '<div class="main"><div class="screen">' + inner + '</div></div>' +
@@ -183,15 +194,26 @@
       '<div class="boot-spinner"></div></div>';
 
     try {
-      const session = await App.Api.session();
+      let session = await App.Api.session();
+      // 로그인 화면에서 막히지 않도록: 세션이 없으면 익명(게스트)으로 바로 들어간다.
+      if ((!session || !session.user) && mode !== 'demo') {
+        root.innerHTML = '<div class="boot-screen">' + App.logoSvg() +
+          '<h1>' + App.esc(App.Api.cfg.APP_NAME) + '</h1>' +
+          '<p>바로 들어가는 중…</p>' +
+          '<div class="boot-spinner"></div></div>';
+        session = await App.Api.ensureSession();
+      }
       if (session && session.user) {
         App.state.profile = await App.Api.me();
         App.state.me = session.user;
         await App.reload();
         App.startRealtime();
+      } else {
+        App.state.guestError = App.Api.guestError || null;
       }
     } catch (e) {
       console.warn('session restore failed', e);
+      App.state.guestError = e.message || null;
       App.state.profile = null;
     }
 

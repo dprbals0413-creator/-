@@ -27,6 +27,9 @@
 
   const Demo = App.Demo;
   const DEMO_FLAG = 'council.demo.session';
+  // '1'이면 로그인 없이 자동으로 들어가지 않고 로그인 화면을 먼저 보여 준다.
+  // (프로필 화면에서 스스로 로그아웃/로그인 화면으로 갔을 때만 켜진다)
+  const GUEST_OFF_KEY = 'council.guest.off';
   const nowIso = function () { return new Date().toISOString(); };
   const deep = function (v) { return JSON.parse(JSON.stringify(v)); };
 
@@ -36,6 +39,8 @@
     cfg: BASE,
     configured: configured,
     lastError: null,
+    guestError: null,
+    guestSession: false,
     init: function () {
       if (Api.mode === 'supabase' && global.supabase && global.supabase.createClient) {
         Api.sb = global.supabase.createClient(CLEAN_URL, CLEAN_KEY, {
@@ -49,6 +54,15 @@
     },
     clearConfig: function () {
       global.localStorage.removeItem('council.config');
+    },
+    guestDisabled: function () {
+      try { return global.localStorage.getItem(GUEST_OFF_KEY) === '1'; } catch (e) { return false; }
+    },
+    setGuestDisabled: function (v) {
+      try {
+        if (v) global.localStorage.setItem(GUEST_OFF_KEY, '1');
+        else global.localStorage.removeItem(GUEST_OFF_KEY);
+      } catch (e) {}
     }
   };
 
@@ -61,7 +75,8 @@
     [/signups not allowed/i, '현재 회원가입이 막혀 있습니다. 관리자에게 문의해 주세요.'],
     [/email rate limit exceeded|over_email_send_rate_limit/i, '메일 발송 횟수를 넘었습니다. 잠시 후 다시 시도해 주세요.'],
     [/for security purposes.*(\d+) seconds/i, '잠시 후 다시 시도해 주세요.'],
-    [/failed to fetch|networkerror/i, '서버에 연결하지 못했습니다. 인터넷 연결과 Supabase 주소를 확인해 주세요.']
+    [/failed to fetch|networkerror/i, '서버에 연결하지 못했습니다. 인터넷 연결과 Supabase 주소를 확인해 주세요.'],
+    [/anonymous.*(disabled|not enabled)|anonymous_provider_disabled/i, '게스트 접속이 서버에서 꺼져 있습니다. 관리자에게 알려 주세요.']
   ];
   function koAuthError(msg) {
     for (let i = 0; i < AUTH_MESSAGES.length; i++) {
@@ -96,6 +111,35 @@
     return res.data ? res.data.session : null;
   };
 
+  /* 로그인 없이 바로 들어가기 -------------------------------------
+     세션이 없으면 익명(게스트) 로그인을 만든다. 익명 사용자는
+     가입 트리거가 프로필(방문자 / is_guest)을 만들어 주므로
+     업로드·공유·투표가 모두 같은 표/저장소를 그대로 쓴다. */
+  Api.ensureSession = async function () {
+    if (Api.mode === 'demo') return null;
+    const cur = await Api.session();
+    if (cur && cur.user) return cur;
+    if (Api.guestDisabled()) return null;
+    if (Api.guestBusy) return null;
+    Api.guestBusy = true;
+    try {
+      const res = await Api.sb.auth.signInAnonymously();
+      if (res.error) {
+        Api.guestError = koAuthError(res.error.message || res.error.error_description || '게스트 접속을 시작하지 못했습니다.');
+        return null;
+      }
+      Api.guestError = null;
+      const sess = res.data ? res.data.session : null;
+      Api.guestSession = !!(sess && sess.user && sess.user.is_anonymous);
+      return sess;
+    } catch (e) {
+      Api.guestError = koAuthError(e.message || '게스트 접속을 시작하지 못했습니다.');
+      return null;
+    } finally {
+      Api.guestBusy = false;
+    }
+  };
+
   Api.onAuth = function (cb) {
     if (Api.mode === 'demo') return function () {};
     const sub = Api.sb.auth.onAuthStateChange(function (event, session) { cb(event, session); });
@@ -112,6 +156,8 @@
     }
     const res = await Api.sb.auth.signInWithPassword({ email: email, password: password });
     if (res.error) fail(res.error);
+    Api.setGuestDisabled(false);
+    Api.guestSession = false;
     return res.data;
   };
 
@@ -130,9 +176,12 @@
     return res.data;
   };
 
-  Api.signOut = async function () {
+  Api.signOut = async function (opts) {
     if (Api.mode === 'demo') { Demo.currentUserId = null; global.localStorage.removeItem(DEMO_FLAG); return; }
+    // guestOff: 로그아웃 뒤에 게스트로 자동 재접속하지 않고 로그인 화면을 보여 준다.
+    Api.setGuestDisabled(!!(opts && opts.guestOff));
     await Api.sb.auth.signOut();
+    Api.guestSession = false;
   };
 
   Api.resetPassword = async function (email) {
@@ -160,16 +209,19 @@
       // 트리거 지연 등으로 아직 프로필이 없을 때를 대비한 보조 생성
       const u = s.user;
       const name = (u.user_metadata && u.user_metadata.name) || String(u.email || '').split('@')[0];
-      const ins = await Api.sb.from('profiles').insert({ id: u.id, email: u.email, name: name, role: 'member' });
+      const ins = await Api.sb.from('profiles').insert({ id: u.id, email: u.email, name: name, role: 'member', is_guest: !!u.is_anonymous });
       if (ins.error) throw new Error('프로필을 만들지 못했습니다. schema.sql의 프로필 트리거를 확인해 주세요. (' + ins.error.message + ')');
       return sure(await Api.sb.from('profiles').select('*').eq('id', u.id).single());
     }
+    Api.guestSession = !!rows[0].is_guest;
     return rows[0];
   };
 
   Api.listProfiles = async function () {
     if (Api.mode === 'demo') return deep(Demo.data.profiles);
-    return sure(await Api.sb.from('profiles').select('*').order('created_at', { ascending: true }));
+    const rows = sure(await Api.sb.from('profiles').select('*').order('created_at', { ascending: true }));
+    // 로그인 없이 들어온 방문자(게스트)는 구성원 목록에서 뺀다.
+    return (rows || []).filter(function (p) { return !p.is_guest; });
   };
 
   Api.updateName = async function (name) {

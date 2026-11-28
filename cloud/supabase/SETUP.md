@@ -34,7 +34,31 @@
 
 > 이미 한 번 실행했어도 다시 실행해도 됩니다. 정책과 폴더는 중복 생성되지 않습니다.
 
-## 3. 로그인 설정
+## 3. 로그인 없이 바로 접속 켜기 (게스트)
+
+이 앱은 **로그인 화면 없이 바로 홈으로 들어갑니다**. 그러려면 서버에서 익명 로그인을 켜야 합니다.
+
+1. **Authentication → Sign In / Providers → Allow anonymous sign-ins** 켜고 **Save changes**
+2. `supabase/guest-access.sql` 을 SQL Editor에서 한 번 실행
+   (`schema.sql` 18장에 이미 포함되어 있어, 최신 `schema.sql`을 실행했다면 생략 가능)
+3. 첫 배포 전이라면 아래 명령으로 GRANT까지 들어갔는지 확인
+
+```sql
+select grantee, table_name, string_agg(privilege_type, ',') as privs
+from information_schema.role_table_grants
+where table_schema = 'public' and grantee = 'authenticated'
+group by grantee, table_name;
+```
+
+> `permission denied for table ...` (42501) 가 나오면 GRANT가 빠진 것입니다.
+> `guest-access.sql` 1장을 실행하세요. (Management API로 스키마를 넣으면 기본 GRANT가 빠질 수 있습니다.)
+
+게스트는 익명 사용자로 `profiles`에 **방문자 / is_guest=true** 로 등록되고,
+RLS에서 임원과 같은 쓰기 권한(업로드·폴더·공지·안건·공유)을 받습니다.
+**영구 삭제·역할 변경·사용자 관리**는 로그인한 관리자·회장만 가능합니다.
+게스트에게는 알림을 만들지 않아 알림함이 늘어나지 않습니다.
+
+## 4. 로그인 설정 (관리자 계정)
 
 1. **Authentication → Sign In / Providers → Email** 이 켜져 있는지 확인
 2. 내부에서만 쓰는 앱이라면 **Confirm email** 을 끄면 가입 즉시 로그인됩니다.
@@ -43,7 +67,7 @@
    - Site URL: 배포 주소 (예: `https://아이디.github.io/sungae-council-cloud/`)
    - Redirect URLs: 같은 주소 (`/**` 붙여도 됨)
 
-## 4. 앱에 주소와 키 넣기
+## 5. 앱에 주소와 키 넣기
 
 **Project Settings → API** 에서 두 값을 복사합니다.
 
@@ -71,7 +95,7 @@ window.CLOUD_CONFIG = {
 > **service_role key는 절대 넣지 마세요.** 그 키는 RLS를 무시하므로 웹 페이지에 두면 안 됩니다.
 > anon key는 공개되어도 RLS가 지켜 주므로 웹에 넣어도 됩니다.
 
-## 5. 첫 관리자 만들기
+## 6. 첫 관리자 만들기
 
 1. 앱에서 **회원가입** (이름·이메일·비밀번호)
 2. **처음 가입한 계정은 자동으로 `관리자`** 가 됩니다.
@@ -81,7 +105,7 @@ window.CLOUD_CONFIG = {
    - 회계: 문서 업로드·편집
    - 일반 회원: 열람·다운로드·투표
 
-## 6. GitHub Pages 배포
+## 7. GitHub Pages 배포
 
 1. GitHub에서 새 저장소 만들기 (예: `sungae-council-cloud`)
 2. 이 폴더의 파일을 **폴더 구조 그대로** 업로드
@@ -93,22 +117,25 @@ window.CLOUD_CONFIG = {
 
 > `.nojekyll` 파일이 있어야 `assets`, `vendor` 폴더가 그대로 올라갑니다. 지우지 마세요.
 
-## 7. 역할별 권한표
+## 8. 역할별 권한표
 
-| 기능 | 관리자 | 회장 | 부회장 | 서기 | 회계 | 일반 |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| 문서 열람·다운로드 | O | O | O | O | O | O |
-| 문서 업로드 | O | O | O | O | O | – |
-| 문서 이름 변경·이동·복사·휴지통 | O | O | O | O | 본인 문서 | – |
-| 휴지통 복구 | O | O | O | O | – | – |
-| 영구 삭제 | O | O | – | – | – | – |
-| 폴더 만들기·수정·삭제 | O | O | O | O | – | – |
-| 공지·안건 작성 | O | O | O | O | – | – |
-| 안건 투표 | O | O | O | O | O | O |
-| 공유 링크 만들기 | O | O | O | O | O | – |
-| 사용자 역할 변경 | O | – | – | – | – | – |
+| 기능 | 관리자 | 회장 | 부회장 | 서기 | 회계 | 일반 | 게스트(로그인 없이) |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 문서 열람·다운로드 | O | O | O | O | O | O | O |
+| 문서 업로드 | O | O | O | O | O | – | O |
+| 문서 이름 변경·이동·복사·휴지통 | O | O | O | O | 본인 문서 | – | O |
+| 휴지통 복구 | O | O | O | O | – | – | O |
+| 영구 삭제 | O | O | – | – | – | – | – |
+| 폴더 만들기·수정·삭제 | O | O | O | O | – | – | O |
+| 공지·안건 작성 | O | O | O | O | – | – | O |
+| 안건 투표 | O | O | O | O | O | O | O |
+| 공유 링크 만들기 | O | O | O | O | O | – | O |
+| 사용자 역할 변경 | O | – | – | – | – | – | – |
 
-## 8. 공유 링크는 이렇게 동작합니다
+> 게스트는 `profiles.is_guest = true` 인 익명 사용자입니다. 영구 삭제와 사용자 관리는
+> `can_purge()` / `is_admin()` 이 `is_guest` 를 제외하므로 서버에서 막힙니다.
+
+## 9. 공유 링크는 이렇게 동작합니다
 
 1. 문서 상세 → **공유** → 공유 범위(보기만 / 다운로드 허용)와 기간(1·7·30일) 선택
 2. `share.html?token=...` 링크가 만들어지고, **링크를 아는 사람은 로그인 없이** 열람
@@ -122,18 +149,20 @@ select cron.schedule('purge-council-shares', '0 4 * * *',
   $$ select public.purge_expired_share_links(); $$);
 ```
 
-## 9. 자주 막히는 곳
+## 10. 자주 막히는 곳
 
 | 증상 | 확인 |
 |---|---|
+| 로그인 화면이 나오고 홈이 안 열림 | Authentication → Providers → **Allow anonymous sign-ins** 가 켜져 있는지, `guest-access.sql` 을 실행했는지 확인 |
+| 게스트 접속이 서버에서 꺼져 있습니다 | 위와 같음. 설정을 바꾸면 새로고침 후 바로 들어갑니다 |
 | 로그인 화면에서 계속 실패 | Authentication → Email provider 켜짐, Confirm email 설정, 비밀번호 6자 이상 |
-| "permission denied for table ..." | schema.sql을 실행했는지, 로그인했는지, 역할이 맞는지 확인 |
-| 업로드가 안 됨 | Storage에 `council-files` 버킷이 있는지, 로그인 사용자가 회계 이상인지 확인 |
+| "permission denied for table ..." | `guest-access.sql` 1장(GRANT)을 실행했는지 확인 |
+| 업로드가 안 됨 | Storage에 `council-files` 버킷이 있는지, `files` 표 GRANT가 있는지 확인 |
 | 문서가 안 보임 | `files.is_deleted = true`(휴지통)인지, RLS 역할 확인 |
 | 공유 링크가 안 열림 | 링크 기간 만료, 링크 끔, `council-share` 버킷 공개 여부 확인 |
 | 목록이 비어 보임 | Supabase 프로젝트가 일시정지 상태인지 확인 (무료 플랜은 미사용 시 정지) |
 
-## 10. 백업
+## 11. 백업
 
 Supabase **Database → Backups** 에서 자동 백업을 확인하고, 중요한 시기에는
 **Storage**의 두 버킷을 내려받아 따로 보관하세요.

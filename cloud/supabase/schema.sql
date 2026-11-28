@@ -244,7 +244,8 @@ grant execute on function public.can_upload() to authenticated;
 grant execute on function public.can_purge() to authenticated;
 
 -- =============================================================
--- 10. 가입 시 프로필 자동 생성 (첫 가입자는 관리자)
+-- 10. 가입 시 프로필 자동 생성 (첫 가입자는 관리자 / 익명 방문자는 '방문자')
+--     ※ 익명(게스트) 처리와 GRANT는 18장에 함께 들어 있습니다.
 -- =============================================================
 create or replace function public.handle_new_user()
 returns trigger
@@ -757,6 +758,93 @@ do $$
 begin
   alter publication supabase_realtime add table public.agenda_votes;
 exception when others then null; end $$;
+
+-- =============================================================
+-- 18. 로그인 없이 바로 접속(게스트) — supabase/guest-access.sql 과 같은 내용
+--     · Authentication → Providers 에서 "Allow anonymous sign-ins" 켜기
+--     · 앱이 세션 없이 열리면 signInAnonymously() 로 자동 로그인한다
+-- =============================================================
+
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public
+  grant execute on functions to anon, authenticated;
+
+alter table public.profiles add column if not exists is_guest boolean not null default false;
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  first_user boolean;
+  guest boolean := coalesce(new.is_anonymous, false);
+begin
+  if guest then
+    insert into public.profiles (id, email, name, role, is_guest)
+    values (new.id, null, '방문자', 'member'::public.council_role, true)
+    on conflict (id) do update set is_guest = true;
+    return new;
+  end if;
+
+  select not exists (select 1 from public.profiles where is_guest = false) into first_user;
+  insert into public.profiles (id, email, name, role, is_guest)
+  values (
+    new.id,
+    new.email,
+    coalesce(
+      nullif(new.raw_user_meta_data ->> 'name', ''),
+      nullif(split_part(coalesce(new.email, ''), '@', 1), ''),
+      '이름 없음'
+    ),
+    case when first_user then 'admin'::public.council_role
+         else 'member'::public.council_role end,
+    false
+  )
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+create or replace function public.is_guest()
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select coalesce((select p.is_guest from public.profiles p where p.id = auth.uid()), false);
+$$;
+
+-- 게스트는 임원과 같은 쓰기 권한(업로드·폴더·공지·안건·공유).
+-- is_admin / can_purge 는 그대로라서 영구 삭제·사용자 관리는 로그인한 관리자만 가능하다.
+create or replace function public.is_staff()
+returns boolean
+language sql stable security definer set search_path = public
+as $$ select public.is_guest() or public.my_role() in
+      ('admin'::public.council_role, 'president'::public.council_role,
+       'vice_president'::public.council_role, 'secretary'::public.council_role); $$;
+
+grant execute on function public.my_role()     to authenticated;
+grant execute on function public.is_admin()    to authenticated;
+grant execute on function public.is_staff()    to authenticated;
+grant execute on function public.can_upload()  to authenticated;
+grant execute on function public.can_purge()   to authenticated;
+grant execute on function public.is_guest()    to authenticated;
+grant execute on function public.notify_users(text, text, text, text, uuid) to authenticated;
+grant execute on function public.get_shared_file(text) to anon, authenticated;
+
+-- 게스트에게는 알림을 쌓지 않는다
+create or replace function public.notify_users(
+  p_type text, p_title text, p_body text, p_link text, p_actor uuid
+) returns void
+language sql security definer set search_path = public
+as $$
+  insert into public.notifications (user_id, type, title, body, link)
+  select p.id, p_type, p_title, p_body, p_link
+  from public.profiles p
+  where p.id <> coalesce(p_actor, '00000000-0000-0000-0000-000000000000'::uuid)
+    and coalesce(p.is_guest, false) = false;
+$$;
 
 -- =============================================================
 -- 끝. 처음 가입한 계정이 자동으로 관리자(admin)가 됩니다.

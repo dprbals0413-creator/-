@@ -1,8 +1,12 @@
 # 자치회 클라우드 · 성애원 아동자치회 문서 클라우드
 
 아동자치회가 회의록·공지·서식·행사 자료를 한곳에 모아 쓰는 **실제 동작하는 웹 앱**입니다.
-정적 파일만으로 동작하고, Supabase를 연결하면 로그인·업로드·공유·알림이 진짜 서버에 저장됩니다.
+정적 파일만으로 동작하고, Supabase를 연결하면 업로드·공유·알림이 진짜 서버에 저장됩니다.
 
+- **로그인 없이 바로 들어갑니다.** 접속하면 익명 게스트 세션이 자동으로 열리고 바로 홈 화면이 뜹니다.
+  게스트도 문서 열람·다운로드·업로드, 폴더 만들기, 공지·안건·공유 링크를 모두 쓸 수 있고,
+  영구 삭제와 사용자 관리는 로그인한 관리자·회장만 할 수 있습니다.
+- 관리자 계정으로 들어가려면 **내 정보 → 관리자 계정으로 로그인**을 누르면 로그인 화면이 나옵니다.
 - 로그인 전(미리보기)에는 **샘플 데이터**로 화면을 둘러볼 수 있습니다. (저장되지 않음)
 - `config.js` 또는 앱의 **연결 설정**에 Supabase URL과 anon key를 넣으면 즉시 실제 클라우드로 전환됩니다.
 
@@ -28,7 +32,8 @@ sungae-council-cloud/
 │       └── share.js           공유 링크 페이지
 ├── vendor/supabase-js.min.js  @supabase/supabase-js 2.x (자체 호스팅, CDN 불필요)
 └── supabase/
-    ├── schema.sql             표·RLS·저장소·기본 폴더·알림 트리거·공유 RPC
+    ├── schema.sql             표·RLS·저장소·기본 폴더·알림 트리거·공유 RPC (18장: 게스트 접속)
+    ├── guest-access.sql       로그인 없이 접속 패치 (익명 로그인·GRANT·is_guest)
     └── SETUP.md               Supabase 연결과 GitHub Pages 배포 안내
 ```
 
@@ -59,8 +64,10 @@ sungae-council-cloud/
 
 1. `supabase/SETUP.md` 를 따라 Supabase 프로젝트를 만들고 `supabase/schema.sql` 을 실행합니다.
 2. `config.js` 에 `SUPABASE_URL`, `SUPABASE_ANON_KEY` 를 넣습니다.
-3. `index.html` 을 열고 **회원가입** — 첫 계정이 자동으로 관리자가 됩니다.
-4. **내 정보 → 사용자 관리** 에서 구성원 역할을 지정합니다.
+3. Supabase **Authentication → Providers → Allow anonymous sign-ins** 를 켭니다.
+4. `index.html` 을 열면 로그인 화면 없이 바로 홈으로 들어갑니다.
+5. 관리자 계정을 만들려면 로그인 화면에서 회원가입 — 첫 계정이 자동으로 관리자가 됩니다.
+6. **내 정보 → 관리자 계정으로 로그인** 으로 언제든 관리자로 전환합니다.
 
 로컬에서 확인할 때는 폴더에서 정적 서버를 하나 띄우면 됩니다.
 
@@ -79,7 +86,7 @@ GitHub Pages에 그대로 올리면 됩니다. (`.nojekyll` 포함)
 
 | 표 | 설명 |
 |---|---|
-| `profiles` | 구성원 (id, email, name, role, created_at) |
+| `profiles` | 구성원 (id, email, name, role, is_guest, created_at) |
 | `folders` | 폴더 트리 (name, description, parent_id, sort_order, is_default, created_by) |
 | `files` | 문서 (folder_id, name, storage_path, mime_type, size_bytes, is_deleted, deleted_at, is_important, uploaded_by, updated_by) |
 | `favorites` | 사용자별 즐겨찾기 |

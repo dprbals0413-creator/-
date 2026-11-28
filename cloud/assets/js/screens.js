@@ -214,6 +214,11 @@
           '</form>' +
           (demo ? '<div class="auth-demo"><b>연결 전 미리보기</b><br>Supabase가 아직 연결되지 않았습니다.<br>아래 버튼을 누르면 샘플 데이터로 화면을 둘러볼 수 있습니다.' +
             '<button class="btn btn-soft btn-block" id="au-demo" style="margin-top:10px;height:40px">미리보기로 둘러보기</button></div>' : '') +
+          (!demo ? '<div class="auth-guest">' +
+            (App.state.guestError ? '<div class="auth-guest-err">' + esc(App.state.guestError) + '</div>' : '') +
+            '<button class="btn btn-soft btn-block" id="au-guest" style="height:44px">로그인 없이 바로 들어가기</button>' +
+            '<p class="auth-guest-note">자치회 구성원은 로그인 없이도 문서 열람·업로드·공유를 모두 쓸 수 있습니다.<br>관리자 계정으로 들어가려면 위에서 로그인하세요.</p>' +
+          '</div>' : '') +
           '<p class="auth-note">' + (mode === 'signup' ? '가입 후 관리자가 역할(회장·서기 등)을 지정할 수 있습니다.' : '계정이 없으신가요? 회원가입을 눌러 주세요.') + '</p>' +
         '</div>' +
         '<div class="auth-foot">© 2026 ' + esc(App.Api.cfg.COUNCIL_NAME) + ' · 아동자치회 문서 클라우드</div>' +
@@ -273,6 +278,30 @@
       await App.reload();
       App.go('#/home');
       await App.render();
+    });
+
+    // 로그인 없이 바로 들어가기 (익명 게스트 세션)
+    const guestBtn = root.querySelector('#au-guest');
+    if (guestBtn) guestBtn.addEventListener('click', async function () {
+      const label = this.innerHTML;
+      this.disabled = true; this.textContent = '들어가는 중…';
+      try {
+        App.Api.setGuestDisabled(false);
+        const s = await App.Api.ensureSession();
+        if (!s || !s.user) throw new Error(App.Api.guestError || '게스트 접속을 시작하지 못했습니다.');
+        App.state.profile = await App.Api.me();
+        if (!App.state.profile) throw new Error('프로필을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        App.state.me = s.user;
+        App.state.guestError = null;
+        await App.reload();
+        App.startRealtime();
+        App.go('#/home');
+        await App.render();
+      } catch (err) {
+        App.state.guestError = err.message || '게스트 접속을 시작하지 못했습니다.';
+        App.toast(App.state.guestError, 'err');
+        this.disabled = false; this.innerHTML = label;
+      }
     });
   };
 
@@ -831,6 +860,9 @@
       treasurer: '문서를 업로드하고 자료를 확인할 수 있습니다. 공지·폴더 관리는 임원만 가능합니다.',
       member: '문서를 열람·다운로드하고 안건에 투표할 수 있습니다. 업로드는 임원에게 요청해 주세요.'
     };
+    // 로그인 없이 들어온 방문자 안내
+    const guestGuide = '로그인 없이 이용하는 방문자입니다. 문서 열람·다운로드·업로드, 폴더 만들기, 공지·안건·공유 링크까지 모두 쓸 수 있습니다. 영구 삭제와 사용자 관리는 로그인한 관리자만 할 수 있습니다.';
+    const isGuest = !!p.is_guest;
 
     const menuItem = function (href, icon, title, sub, cls) {
       return '<a class="menu-item ' + (cls || '') + '" href="' + href + '">' +
@@ -843,8 +875,8 @@
       '<div class="profile-hero"><div class="who">' +
         '<div class="avatar">' + esc(App.initials(p.name)) + '</div>' +
         '<div style="flex:1;min-width:0"><h2>' + esc(p.name || '이름 없음') + '</h2>' +
-          '<div class="mail">' + esc(p.email || '') + '</div>' +
-          '<span class="role-pill">' + App.icon('shield', 'ic-sm') + ' ' + App.roleLabel(p.role) + '</span>' +
+          '<div class="mail">' + esc(p.email || (isGuest ? '로그인 없이 이용 중' : '')) + '</div>' +
+          '<span class="role-pill">' + App.icon('shield', 'ic-sm') + ' ' + App.roleName(p) + '</span>' +
         '</div>' +
         '<button class="icon-btn" id="edit-name" aria-label="이름 변경" style="color:#fff;background:rgba(255,255,255,.16)">' + App.icon('edit') + '</button>' +
       '</div></div>' +
@@ -867,10 +899,11 @@
           menuItem('#/announcements', 'megaphone', '공지사항', '') +
           menuItem('#/agendas', 'check-square', '안건 투표', '') +
         '</div>' +
-        '<div class="role-guide"><b>' + App.roleLabel(p.role) + ' 권한</b><br>' + guide[p.role] + '</div>' +
-        '<div class="menu-card"><button class="menu-item danger" id="logout">' +
-          '<span class="m-ic" style="background:#fdecec;color:#ef4444">' + App.icon('logout') + '</span>' +
-          '<span class="m-t">로그아웃</span></button></div>' +
+        '<div class="role-guide"><b>' + App.roleName(p) + ' 권한</b><br>' + (isGuest ? guestGuide : guide[p.role]) + '</div>' +
+        '<div class="menu-card"><button class="menu-item ' + (isGuest ? '' : 'danger') + '" id="logout">' +
+          '<span class="m-ic"' + (isGuest ? '' : ' style="background:#fdecec;color:#ef4444"') + '>' + App.icon(isGuest ? 'user' : 'logout') + '</span>' +
+          '<span class="m-t">' + (isGuest ? '관리자 계정으로 로그인' : '로그아웃') + '</span>' +
+          (isGuest ? '<span class="m-s">로그인 화면으로</span>' : '') + '</button></div>' +
         '<p style="text-align:center;font-size:11px;color:#8b9ab3;margin-top:18px">' + esc(App.Api.cfg.APP_NAME) + ' · ' + esc(App.Api.cfg.COUNCIL_NAME) + '<br>v1.0 · Supabase ' + (App.Api.mode === 'demo' ? '미연결' : '연결됨') + '</p>' +
       '</div>');
 
@@ -885,10 +918,18 @@
       } catch (e) { App.toast('실패: ' + e.message, 'err'); }
     });
     root.querySelector('#logout').addEventListener('click', async function () {
-      const ok = await App.confirm({ title: '로그아웃', message: '이 기기에서 로그아웃할까요?', confirmText: '로그아웃' });
+      const isGuestNow = !!App.state.profile.is_guest;
+      const ok = await App.confirm({
+        title: isGuestNow ? '로그인 화면으로' : '로그아웃',
+        message: isGuestNow
+          ? '관리자 계정으로 로그인할 수 있는 화면으로 이동합니다. 로그인하지 않아도 다시 게스트로 들어올 수 있습니다.'
+          : '이 기기에서 로그아웃할까요?',
+        confirmText: isGuestNow ? '이동' : '로그아웃'
+      });
       if (!ok) return;
       try {
-        await App.Api.signOut();
+        // 스스로 나간 경우에는 게스트로 자동 재접속하지 않고 로그인 화면을 보여 준다.
+        await App.Api.signOut({ guestOff: true });
         App.state.profile = null; App.state.me = null;
         if (App.state.unsub) { App.state.unsub(); App.state.unsub = null; }
         App.go('#/login');
