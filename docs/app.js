@@ -1705,13 +1705,15 @@
 
     state.ready = true;
     onRoute();
-
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js').catch(function () { /* 오프라인 캐시는 없어도 동작 */ });
-      });
-    }
   }
+
+  function registerSW() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('./sw.js').catch(function () { /* 오프라인 캐시는 없어도 동작 */ });
+  }
+
+  if (document.readyState === 'complete') registerSW();
+  else window.addEventListener('load', registerSW);
 
   boot();
 })();
