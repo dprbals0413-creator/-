@@ -637,12 +637,12 @@
 
       '<section class="card stat">' +
         '<div class="stat__top">' +
-          '<span class="stat__label">' + IC.hdd.replace('<svg', '<svg style="vertical-align:-3px;margin-right:5px;font-size:15px"') + '저장 공간</span>' +
+          '<span class="stat__label">' + IC.hdd.replace('<svg', '<svg style="vertical-align:-3px;margin-right:5px;font-size:15px"') + '브라우저 저장 공간</span>' +
           '<span class="stat__value">' + esc(fmtSize(used)) + (quota ? ' / ' + esc(fmtSize(quota)) : '') + '</span>' +
         '</div>' +
         '<div class="meter"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
         '<p class="note" style="margin-top:0">문서 ' + docs.length + '개 · 파일 용량 ' + esc(fmtSize(ownBytes)) + ' · 휴지통 ' + trash + '개<br>' +
-        (quota ? '브라우저가 허용한 저장 한도의 ' + pct.toFixed(1) + '%를 쓰고 있어요.' : '브라우저 저장소(IndexedDB)에 보관됩니다.') + '</p>' +
+        (quota ? '앱 캐시까지 포함한 값이에요 · 허용 한도의 ' + pct.toFixed(1) + '%' : '브라우저 저장소(IndexedDB)에 보관됩니다.') + '</p>' +
       '</section>' +
 
       '<section class="section">' +
