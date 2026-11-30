@@ -1,5 +1,5 @@
 /* ============================================================
-   문서관리 — 실데이터 IndexedDB 문서함
+   문서관리 — 클라우드(Supabase) 동기화 문서함
    ============================================================ */
 (function () {
   'use strict';
@@ -137,62 +137,150 @@
   }
 
   /* ---------------------------------------------------------
-     IndexedDB
+     클라우드 (Supabase) — 모든 기기가 같은 문서함을 봅니다
   --------------------------------------------------------- */
-  const DB_NAME = 'docmanager';
-  const DB_VER = 1;
-  let db = null;
+  const CFG = window.DOCMGR_CONFIG || {};
+  const BUCKET = CFG.FILE_BUCKET || 'dm-files';
+  const FREE_QUOTA = 1024 * 1024 * 1024; // Supabase 무료 저장 한도(1GB)
+  let sb = null;
 
-  function openDb() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VER);
-      req.onupgradeneeded = () => {
-        const d = req.result;
-        if (!d.objectStoreNames.contains('docs')) {
-          const s = d.createObjectStore('docs', { keyPath: 'id' });
-          s.createIndex('folderId', 'folderId');
-          s.createIndex('createdAt', 'createdAt');
-          s.createIndex('updatedAt', 'updatedAt');
-        }
-        if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs', { keyPath: 'id' });
-        if (!d.objectStoreNames.contains('folders')) d.createObjectStore('folders', { keyPath: 'id' });
-        if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'k' });
-      };
-      req.onsuccess = () => { db = req.result; resolve(db); };
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error('저장소를 열 수 없어요. 다른 탭을 닫고 다시 시도해 주세요.'));
+  const rowToFolder = (r) => ({
+    id: r.id,
+    name: r.name,
+    order: Number(r.sort_order) || 0,
+    system: !!r.is_default,
+    createdAt: r.created_at ? Date.parse(r.created_at) : Date.now(),
+  });
+
+  const folderToRow = (f) => ({
+    id: f.id,
+    name: f.name,
+    sort_order: Number(f.order) || 0,
+    is_default: !!f.system,
+  });
+
+  const rowToDoc = (r) => ({
+    id: r.id,
+    title: r.title || '',
+    name: r.file_name || '',
+    mime: r.mime_type || '',
+    size: Number(r.size_bytes) || 0,
+    kind: detectKind(r.file_name, r.mime_type),
+    folderId: r.folder_id || null,
+    path: r.storage_path || null,
+    tags: Array.isArray(r.tags) ? r.tags : [],
+    memo: r.memo || '',
+    favorite: !!r.is_favorite,
+    createdAt: r.created_at ? Date.parse(r.created_at) : Date.now(),
+    updatedAt: r.updated_at ? Date.parse(r.updated_at) : Date.now(),
+    deletedAt: r.deleted_at ? Date.parse(r.deleted_at) : null,
+  });
+
+  const docToRow = (d) => ({
+    id: d.id,
+    title: d.title || '',
+    file_name: d.name || '',
+    mime_type: d.mime || '',
+    size_bytes: Number(d.size) || 0,
+    folder_id: d.folderId || null,
+    storage_path: d.path || null,
+    tags: Array.isArray(d.tags) ? d.tags : [],
+    memo: d.memo || '',
+    is_favorite: !!d.favorite,
+    created_at: new Date(Number(d.createdAt) || Date.now()).toISOString(),
+    updated_at: new Date(Number(d.updatedAt) || Date.now()).toISOString(),
+    deleted_at: d.deletedAt ? new Date(Number(d.deletedAt)).toISOString() : null,
+  });
+
+  function cloudError(e) {
+    const msg = (e && (e.message || e.error_description || e.hint || e.details)) || '';
+    if (/Failed to fetch|NetworkError|Load failed|network/i.test(msg)) return '인터넷 연결을 확인해 주세요';
+    if (/quota|exceeded|too large|payload/i.test(msg)) return '저장 공간이 부족해요';
+    return msg || '알 수 없는 오류';
+  }
+
+  async function cloudFolders() {
+    const { data, error } = await sb.from('dm_folders').select('*');
+    if (error) throw error;
+    return (data || []).map(rowToFolder);
+  }
+
+  async function cloudDocs() {
+    const { data, error } = await sb.from('dm_documents').select('*').order('created_at', { ascending: true });
+    if (error) throw error;
+    return (data || []).map(rowToDoc);
+  }
+
+  async function cloudPutFolder(f) {
+    const { error } = await sb.from('dm_folders').upsert(folderToRow(f));
+    if (error) throw error;
+  }
+
+  async function cloudDelFolder(id) {
+    const { error } = await sb.from('dm_folders').delete().eq('id', id);
+    if (error) throw error;
+  }
+
+  async function cloudPutDoc(d) {
+    const { error } = await sb.from('dm_documents').upsert(docToRow(d));
+    if (error) throw error;
+  }
+
+  async function cloudDelDoc(d) {
+    if (d.path) {
+      try { await sb.storage.from(BUCKET).remove([d.path]); } catch (e) { /* 파일이 이미 없어도 표는 지웁니다 */ }
+    }
+    const { error } = await sb.from('dm_documents').delete().eq('id', d.id);
+    if (error) throw error;
+  }
+
+  function safeName(name) {
+    return String(name || 'file').replace(/[\\/:*?"<>|#%]+/g, '_').slice(-140);
+  }
+
+  async function cloudUpload(file, doc) {
+    const path = doc.id + '/' + safeName(file.name);
+    const { error } = await sb.storage.from(BUCKET).upload(path, file, {
+      contentType: file.type || 'application/octet-stream',
+      upsert: true,
+      cacheControl: '3600',
     });
+    if (error) throw error;
+    return path;
   }
 
-  const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-  const store = (name, mode) => db.transaction(name, mode || 'readonly').objectStore(name);
-  const dbAll = (name) => reqP(store(name).getAll());
-  const dbGet = (name, key) => reqP(store(name).get(key));
-  const dbPut = (name, val) => reqP(store(name, 'readwrite').put(val));
-  const dbDel = (name, key) => reqP(store(name, 'readwrite').delete(key));
-
-  async function getMeta(k, def) {
-    const row = await dbGet('meta', k);
-    return row ? row.v : def;
+  async function cloudBlob(doc) {
+    if (!doc || !doc.path) return null;
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(doc.path, 3600);
+    if (error || !data) throw error || new Error('파일 주소를 만들지 못했어요');
+    const res = await fetch(data.signedUrl);
+    if (!res.ok) throw new Error('파일을 내려받지 못했어요');
+    return await res.blob();
   }
-  async function setMeta(k, v) { await dbPut('meta', { k, v }); }
+
+  async function ensureSession() {
+    try {
+      const { data } = await sb.auth.getSession();
+      if (data && data.session) return true;
+      const { error } = await sb.auth.signInAnonymously();
+      if (error) console.warn('anonymous sign-in', error.message);
+      return !error;
+    } catch (e) {
+      console.warn('session', e);
+      return false;
+    }
+  }
 
   const DEFAULT_FOLDERS = ['공문·안내', '계획서·보고서', '회의록', '증빙·영수증', '기타 문서'];
 
   async function ensureSeed() {
-    const seeded = await getMeta('seeded', false);
-    if (seeded) return;
-    const folders = await dbAll('folders');
-    if (folders.length === 0) {
-      const base = Date.now();
-      for (let i = 0; i < DEFAULT_FOLDERS.length; i++) {
-        await dbPut('folders', {
-          id: 'fld_' + uid(), name: DEFAULT_FOLDERS[i], createdAt: base + i, order: i, system: true,
-        });
-      }
-    }
-    await setMeta('seeded', true);
-    await setMeta('createdAt', Date.now());
+    const folders = await cloudFolders();
+    if (folders.length) return;
+    const rows = DEFAULT_FOLDERS.map(function (name, i) {
+      return { id: 'fld_def_' + i, name: name, is_default: true, sort_order: i };
+    });
+    const { error } = await sb.from('dm_folders').upsert(rows);
+    if (error) throw error;
   }
 
   /* ---------------------------------------------------------
@@ -215,6 +303,9 @@
     usage: 0,
     quota: 0,
     ready: false,
+    lastSync: 0,
+    live: false,
+    syncError: '',
   };
 
   const TYPE_TABS = [
@@ -259,15 +350,39 @@
      로딩
   --------------------------------------------------------- */
   async function loadAll() {
-    state.docs = await dbAll('docs');
-    state.folders = (await dbAll('folders')).sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name, 'ko'));
+    const got = await Promise.all([cloudDocs(), cloudFolders()]);
+    state.docs = got[0];
+    state.folders = got[1].sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name, 'ko'));
+    state.usage = state.docs.reduce((s, d) => s + (d.size || 0), 0);
+    state.quota = FREE_QUOTA;
+    state.lastSync = Date.now();
+    state.syncError = '';
+  }
+
+  /* 다른 기기에서 올리거나 지운 내용을 바로 받아옵니다 */
+  const scheduleReload = debounce(async function () {
     try {
-      if (navigator.storage && navigator.storage.estimate) {
-        const est = await navigator.storage.estimate();
-        state.usage = est.usage || 0;
-        state.quota = est.quota || 0;
-      }
-    } catch (e) { /* 저장소 정보를 못 읽어도 앱은 동작 */ }
+      await loadAll();
+      render();
+      const open = state.detailId ? findDoc(state.detailId) : null;
+      if (state.detailId && !open) closeSheet(true);
+    } catch (e) {
+      state.syncError = cloudError(e);
+    }
+  }, 450);
+
+  function subscribe() {
+    try {
+      sb.channel('dm-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'dm_documents' }, scheduleReload)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'dm_folders' }, scheduleReload)
+        .subscribe(function (status) { state.live = status === 'SUBSCRIBED'; });
+    } catch (e) { console.warn('realtime', e); }
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') scheduleReload();
+    });
+    window.addEventListener('online', scheduleReload);
+    window.addEventListener('focus', scheduleReload);
   }
 
   /* ---------------------------------------------------------
@@ -628,8 +743,8 @@
     const docs = activeDocs();
     const trash = trashedDocs().length;
     const ownBytes = state.docs.reduce((s, d) => s + (d.size || 0), 0);
-    const used = state.usage || ownBytes;
-    const quota = state.quota || 0;
+    const used = ownBytes;
+    const quota = state.quota || FREE_QUOTA;
     const pct = quota ? Math.min(100, Math.max(1.5, (used / quota) * 100)) : 1.5;
 
     return (
@@ -637,12 +752,12 @@
 
       '<section class="card stat">' +
         '<div class="stat__top">' +
-          '<span class="stat__label">' + IC.hdd.replace('<svg', '<svg style="vertical-align:-3px;margin-right:5px;font-size:15px"') + '브라우저 저장 공간</span>' +
+          '<span class="stat__label">' + IC.hdd.replace('<svg', '<svg style="vertical-align:-3px;margin-right:5px;font-size:15px"') + '클라우드 저장 공간</span>' +
           '<span class="stat__value">' + esc(fmtSize(used)) + (quota ? ' / ' + esc(fmtSize(quota)) : '') + '</span>' +
         '</div>' +
         '<div class="meter"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
         '<p class="note" style="margin-top:0">문서 ' + docs.length + '개 · 파일 용량 ' + esc(fmtSize(ownBytes)) + ' · 휴지통 ' + trash + '개<br>' +
-        (quota ? '앱 캐시까지 포함한 값이에요 · 허용 한도의 ' + pct.toFixed(1) + '%' : '브라우저 저장소(IndexedDB)에 보관됩니다.') + '</p>' +
+        '모든 기기에서 같은 문서를 봅니다 · Supabase 무료 한도 1GB 기준' + '</p>' +
       '</section>' +
 
       '<section class="section">' +
@@ -661,7 +776,7 @@
             '<span class="row__chev">' + IC.chevron + '</span>' +
           '</button>' +
         '</div>' +
-        '<p class="note">백업은 이 기기의 브라우저 저장소를 직접 읽어 만들어요. 파일이 많으면 시간이 조금 걸릴 수 있습니다.</p>' +
+        '<p class="note">백업은 클라우드에 있는 파일까지 모두 내려받아 만들어요. 파일이 많으면 시간이 조금 걸릴 수 있습니다.</p>' +
       '</section>' +
 
       '<section class="section">' +
@@ -682,14 +797,14 @@
           '<div class="row" style="cursor:default">' +
             '<span class="row__ic">' + IC.info + '</span>' +
             '<span class="row__body"><span class="row__title">문서관리</span>' +
-            '<span class="row__desc">버전 1.0.0 · 로그인 없이 · 이 기기에만 저장</span></span>' +
-            '<span class="badge badge--ok">' + IC.check + ' 오프라인</span>' +
+            '<span class="row__desc">버전 2.0.0 · 로그인 없이 · 모든 기기에서 같은 문서</span></span>' +
+            '<span class="badge badge--ok">' + IC.check + ' 클라우드</span>' +
           '</div>' +
           '<div class="row" style="cursor:default">' +
             '<span class="row__ic row__ic--ok">' + IC.lock + '</span>' +
             '<span class="row__body"><span class="row__title">개인정보</span>' +
-            '<span class="row__desc">문서는 서버로 보내지 않고 이 브라우저 안에만 보관합니다</span></span>' +
-          '</div>' +
+            '<span class="row__desc">문서는 내 Supabase 저장소(doc-manager-cloud)에만 보관합니다</span></span>' +
+          '</div>'+ +
         '</div>' +
       '</section>' +
 
@@ -895,7 +1010,7 @@
         '<div class="field"><label for="up-folder">저장할 폴더</label>' +
           '<select id="up-folder">' + folderOptions(state.uploadFolderId) + '</select>' +
         '</div>' +
-        '<p class="note" style="padding:0">올린 파일은 이 기기의 브라우저 저장소에 그대로 보관됩니다. 서버로 전송되지 않아요.</p>' +
+        '<p class="note" style="padding:0">올린 파일은 클라우드(doc-manager-cloud)에 저장되어 휴대폰·컴퓨터 어느 기기에서든 바로 열립니다.</p>' +
       '</div>' +
       '<div class="sheet__foot">' +
         '<button class="btn btn--primary btn--block" type="button" id="up-submit" data-action="commit-upload"' + (p.length ? '' : ' disabled') + '>' +
@@ -949,6 +1064,7 @@
 
     let done = 0;
     const failed = [];
+    let lastError = '';
     for (let i = 0; i < files.length; i++) {
       const f = files[i].f;
       try {
@@ -962,6 +1078,7 @@
           size: f.size,
           kind: detectKind(f.name, f.type),
           folderId: folderId,
+          path: null,
           tags: [],
           memo: '',
           favorite: false,
@@ -969,24 +1086,24 @@
           updatedAt: now + i,
           deletedAt: null,
         };
-        await dbPut('blobs', { id: id, blob: f });
-        await dbPut('docs', rec);
+        rec.path = await cloudUpload(f, rec);
+        await cloudPutDoc(rec);
         done++;
       } catch (err) {
+        lastError = cloudError(err);
         failed.push(f.name);
-        if (err && err.name === 'QuotaExceededError') break;
       }
       if (bar) bar.style.width = Math.round(((i + 1) / files.length) * 100) + '%';
     }
 
     state.busy = false;
     state.pending = [];
-    await loadAll();
+    try { await loadAll(); } catch (e) { /* 목록은 다음 동기화에서 갱신 */ }
 
     if (failed.length) {
-      toast(done + '개 올림 · ' + failed.length + '개 실패(저장 공간 부족)', 'warn');
+      toast(done + '개 올림 · ' + failed.length + '개 실패(' + (lastError || '오류') + ')', 'warn');
     } else {
-      toast(done + '개 문서를 올렸어요', 'ok');
+      toast(done + '개 문서를 올렸어 · 다른 기기에서도 보여요', 'ok');
     }
 
     closeSheet();
@@ -1076,7 +1193,12 @@
       const rec = findDoc(doc.id);
       if (!rec) return;
       Object.assign(rec, patch, { updatedAt: Date.now() });
-      await dbPut('docs', rec);
+      try {
+        await cloudPutDoc(rec);
+      } catch (e) {
+        toast('저장하지 못했어요: ' + cloudError(e), 'warn');
+        return;
+      }
       flag();
       const h2 = $('.sheet__head h2');
       if (h2 && patch.title) h2.textContent = rec.title;
@@ -1112,12 +1234,12 @@
     const box = $('#preview');
     if (!box) return;
     let row = null;
-    try { row = await dbGet('blobs', doc.id); } catch (e) { row = null; }
-    if (!row || !row.blob) {
-      box.innerHTML = '<div class="preview__empty">' + fileIcon(doc) + '<p>파일 데이터를 찾을 수 없어요.<br>메타데이터만 남아 있는 문서입니다.</p></div>';
+    try { row = await cloudBlob(doc); } catch (e) { row = null; }
+    if (!row) {
+      box.innerHTML = '<div class="preview__empty">' + fileIcon(doc) + '<p>파일 데이터를 찾을 수 없어요.<br>인터넷 연결을 확인하거나 다시 시도해 주세요.</p></div>';
       return;
     }
-    const blob = row.blob;
+    const blob = row;
     const kind = doc.kind;
 
     if (state.previewUrl) { URL.revokeObjectURL(state.previewUrl); state.previewUrl = null; }
@@ -1187,14 +1309,9 @@
       '</tbody></table>';
   }
 
-  async function blobOf(id) {
-    const row = await dbGet('blobs', id);
-    return row ? row.blob : null;
-  }
-
   async function downloadDoc(doc) {
     try {
-      const blob = await blobOf(doc.id);
+      const blob = await cloudBlob(doc);
       if (!blob) { toast('파일 데이터를 찾을 수 없어요', 'warn'); return; }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1213,7 +1330,7 @@
 
   async function shareDoc(doc) {
     try {
-      const blob = await blobOf(doc.id);
+      const blob = await cloudBlob(doc);
       if (!blob) { toast('파일 데이터를 찾을 수 없어요', 'warn'); return; }
       const file = new File([blob], doc.name || (doc.title + '.bin'), { type: doc.mime || blob.type || 'application/octet-stream' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1233,7 +1350,7 @@
 
   async function openDocTab(doc) {
     try {
-      const blob = await blobOf(doc.id);
+      const blob = await cloudBlob(doc);
       if (!blob) { toast('파일 데이터를 찾을 수 없어요', 'warn'); return; }
       const url = URL.createObjectURL(blob);
       const w = window.open(url, '_blank');
@@ -1252,7 +1369,7 @@
     if (!doc) return;
     doc.favorite = !doc.favorite;
     doc.updatedAt = Date.now();
-    await dbPut('docs', doc);
+    try { await cloudPutDoc(doc); } catch (e) { toast('저장하지 못했어요: ' + cloudError(e), 'warn'); }
     if (state.route.name === 'docs') updateDocList();
     if (state.detailId === id) openDetail(id, false);
     toast(doc.favorite ? '즐겨찾기에 담았어요' : '즐겨찾기에서 뺐어요');
@@ -1263,7 +1380,7 @@
     if (!doc) return;
     doc.deletedAt = Date.now();
     doc.updatedAt = Date.now();
-    await dbPut('docs', doc);
+    try { await cloudPutDoc(doc); } catch (e) { toast('옮기지 못했어요: ' + cloudError(e), 'warn'); return; }
     if (state.detailId === id) closeSheet();
     await loadAll();
     render();
@@ -1276,7 +1393,7 @@
     doc.deletedAt = null;
     doc.updatedAt = Date.now();
     if (!folderById(doc.folderId)) doc.folderId = anyFolder() ? anyFolder().id : doc.folderId;
-    await dbPut('docs', doc);
+    try { await cloudPutDoc(doc); } catch (e) { toast('되살리지 못했어요: ' + cloudError(e), 'warn'); return; }
     if (state.detailId === id) closeSheet();
     await loadAll();
     render();
@@ -1286,10 +1403,9 @@
   async function destroyDoc(id) {
     const doc = findDoc(id);
     if (!doc) return;
-    const ok = await confirmBox('완전히 삭제할까요?', '‘' + (doc.title || doc.name) + '’ 문서와 파일이 기기에서 지워집니다. 되돌릴 수 없어요.', '삭제', true);
+    const ok = await confirmBox('완전히 삭제할까요?', '‘' + (doc.title || doc.name) + '’ 문서와 파일이 클라우드에서 지워집니다. 모든 기기에서 사라지고 되돌릴 수 없어요.', '삭제', true);
     if (!ok) return;
-    await dbDel('blobs', doc.id);
-    await dbDel('docs', doc.id);
+    try { await cloudDelDoc(doc); } catch (e) { toast('지우지 못했어요: ' + cloudError(e), 'warn'); return; }
     if (state.detailId === id) closeSheet();
     await loadAll();
     render();
@@ -1312,7 +1428,12 @@
     if (!name) { toast('폴더 이름을 적어 주세요', 'warn'); return; }
     if (state.folders.some((f) => f.name === name)) { toast('같은 이름의 폴더가 이미 있어요', 'warn'); return; }
     const order = state.folders.reduce((m, f) => Math.max(m, f.order || 0), 0) + 1;
-    await dbPut('folders', { id: 'fld_' + uid(), name: name, createdAt: Date.now(), order: order, system: false });
+    try {
+      await cloudPutFolder({ id: 'fld_' + uid(), name: name, createdAt: Date.now(), order: order, system: false });
+    } catch (e) {
+      toast('폴더를 만들지 못했어요: ' + cloudError(e), 'warn');
+      return;
+    }
     await loadAll();
     render();
     toast('‘' + name + '’ 폴더를 만들었어요', 'ok');
@@ -1354,7 +1475,7 @@
     if (!name) { toast('폴더 이름을 적어 주세요', 'warn'); return; }
     if (name !== f.name && state.folders.some((x) => x.name === name)) { toast('같은 이름의 폴더가 이미 있어요', 'warn'); return; }
     f.name = name;
-    await dbPut('folders', f);
+    try { await cloudPutFolder(f); } catch (e) { toast('이름을 바꾸지 못했어요: ' + cloudError(e), 'warn'); return; }
     await loadAll();
     closeSheet();
     render();
@@ -1375,14 +1496,14 @@
     let target = state.folders.find((x) => x.name === '기타 문서');
     if (!target) {
       target = { id: 'fld_' + uid(), name: '기타 문서', createdAt: Date.now(), order: 99, system: true };
-      await dbPut('folders', target);
+      await cloudPutFolder(target);
     }
     const affected = state.docs.filter((d) => d.folderId === id);
     for (const d of affected) {
       d.folderId = target.id;
-      await dbPut('docs', d);
+      await cloudPutDoc(d);
     }
-    await dbDel('folders', id);
+    await cloudDelFolder(id);
     if (state.folderId === id) state.folderId = null;
     await loadAll();
     closeSheet();
@@ -1453,7 +1574,7 @@
         const d = state.docs[i];
         let data = null;
         try {
-          const blob = await blobOf(d.id);
+          const blob = await cloudBlob(d);
           if (blob) data = await blobToBase64(blob);
         } catch (e) { data = null; }
         payload.docs.push({
@@ -1511,14 +1632,14 @@
     }
     const ok = await confirmBox(
       '백업을 가져올까요?',
-      '폴더 ' + ((data.folders || []).length) + '개, 문서 ' + data.docs.length + '개를 이 기기에 추가합니다.\n기존 문서는 그대로 남고, 같은 이름의 폴더는 하나로 합쳐져요.',
+      '폴더 ' + ((data.folders || []).length) + '개, 문서 ' + data.docs.length + '개를 클라우드 문서함에 추가합니다.\n기존 문서는 그대로 남고, 같은 이름의 폴더는 하나로 합쳐져요.',
       '가져오기'
     );
     if (!ok) return;
 
     state.busy = true;
     try {
-      const existing = await dbAll('folders');
+      const existing = await cloudFolders();
       const map = {};
       let createdFolders = 0;
       let orderBase = existing.reduce((m, f) => Math.max(m, f.order || 0), 0);
@@ -1529,7 +1650,7 @@
           id: 'fld_' + uid(), name: f.name, createdAt: f.createdAt || Date.now(),
           order: ++orderBase, system: !!f.system,
         };
-        await dbPut('folders', rec);
+        await cloudPutFolder(rec);
         existing.push(rec);
         map[f.id] = rec.id;
         createdFolders++;
@@ -1538,24 +1659,25 @@
       let fallback = existing.find((x) => x.name === '기타 문서');
       if (!fallback) {
         fallback = { id: 'fld_' + uid(), name: '기타 문서', createdAt: Date.now(), order: ++orderBase, system: true };
-        await dbPut('folders', fallback);
+        await cloudPutFolder(fallback);
         existing.push(fallback);
       }
 
       let added = 0;
+      let skipped = 0;
       for (const d of data.docs) {
         const id = 'doc_' + uid();
-        if (d.data) {
-          try { await dbPut('blobs', { id: id, blob: base64ToBlob(d.data, d.mime) }); } catch (e) { /* 용량 초과 등 */ }
-        }
+        const name = d.name || (d.title || '문서');
+        const mime = d.mime || '';
         const rec = {
           id: id,
-          title: d.title || stripExt(d.name || '문서'),
-          name: d.name || (d.title || '문서'),
-          mime: d.mime || '',
+          title: d.title || stripExt(name),
+          name: name,
+          mime: mime,
           size: Number(d.size) || 0,
-          kind: d.kind || detectKind(d.name || '', d.mime || ''),
+          kind: d.kind || detectKind(name, mime),
           folderId: map[d.folderId] || fallback.id,
+          path: null,
           tags: Array.isArray(d.tags) ? d.tags : [],
           memo: d.memo || '',
           favorite: !!d.favorite,
@@ -1563,13 +1685,23 @@
           updatedAt: Date.now(),
           deletedAt: d.deletedAt || null,
         };
-        await dbPut('docs', rec);
-        added++;
+        try {
+          if (d.data) {
+            const blob = base64ToBlob(d.data, mime);
+            const file = new File([blob], name, { type: mime || 'application/octet-stream' });
+            rec.path = await cloudUpload(file, rec);
+            rec.size = rec.size || blob.size;
+          }
+          await cloudPutDoc(rec);
+          added++;
+        } catch (e) {
+          skipped++;
+        }
       }
 
       await loadAll();
       render();
-      toast('백업에서 문서 ' + added + '개를 가져왔어요' + (createdFolders ? ' · 폴더 ' + createdFolders + '개 추가' : ''), 'ok');
+      toast('백업에서 문서 ' + added + '개를 가져왔어' + (createdFolders ? ' · 폴더 ' + createdFolders + '개 추가' : '') + (skipped ? ' · ' + skipped + '개 실패' : ''), 'ok');
     } catch (e) {
       toast('가져오기에 실패했어요: ' + (e && e.message ? e.message : '알 수 없는 오류'), 'warn');
     } finally {
@@ -1580,15 +1712,15 @@
   async function emptyTrash() {
     const list = trashedDocs();
     if (!list.length) { toast('휴지통이 이미 비어 있어요'); return; }
-    const ok = await confirmBox('휴지통을 비울까요?', list.length + '개 문서를 완전히 지웁니다. 되돌릴 수 없어요.', '비우기', true);
+    const ok = await confirmBox('휴지통을 비울까요?', list.length + '개 문서를 클라우드에서 완전히 지웁니다. 모든 기기에서 사라지고 되돌릴 수 없어요.', '비우기', true);
     if (!ok) return;
+    let failed = 0;
     for (const d of list) {
-      await dbDel('blobs', d.id);
-      await dbDel('docs', d.id);
+      try { await cloudDelDoc(d); } catch (e) { failed++; }
     }
     await loadAll();
     render();
-    toast('휴지통을 비웠어요', 'ok');
+    toast(failed ? '휴지통을 비웠어요 · ' + failed + '개는 지우지 못했어요' : '휴지통을 비웠어요', failed ? 'warn' : 'ok');
   }
 
   /* ---------------------------------------------------------
@@ -1684,27 +1816,37 @@
      부팅
   --------------------------------------------------------- */
   async function boot() {
-    try {
-      await openDb();
-    } catch (e) {
-      $('#view').innerHTML = headBlock('', '저장소를 열 수 없어요', null, '') +
-        '<div class="card"><p style="font-size:13.5px;line-height:1.7">브라우저의 개인정보 보호 모드에서는 IndexedDB가 막힐 수 있어요.<br>일반 모드로 열거나 다른 브라우저에서 다시 시도해 주세요.</p></div>';
+    if (!window.supabase || !CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY) {
+      $('#view').innerHTML = headBlock('', '클라우드에 연결하지 못했어요', null, '') +
+        '<div class="card"><p style="font-size:13.5px;line-height:1.7">문서를 보관할 클라우드 설정(config.js)을 읽지 못했습니다.<br>인터넷 연결을 확인하고 새로고침해 주세요.</p></div>';
       return;
     }
 
     try {
+      sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+      });
+    } catch (e) {
+      $('#view').innerHTML = headBlock('', '클라우드에 연결하지 못했어요', null, '') +
+        '<div class="card"><p style="font-size:13.5px;line-height:1.7">' + esc(cloudError(e)) + '</p></div>';
+      return;
+    }
+
+    try {
+      await ensureSession();
       await ensureSeed();
       await loadAll();
     } catch (e) {
       console.warn('load failed', e);
-    }
-
-    if (navigator.storage && navigator.storage.persist) {
-      try { navigator.storage.persist(); } catch (e) { /* 무시 */ }
+      $('#view').innerHTML = headBlock('', '문서함을 불러오지 못했어요', null, '') +
+        '<div class="card"><p style="font-size:13.5px;line-height:1.7">' + esc(cloudError(e)) + '<br>인터넷 연결을 확인한 뒤 다시 열어 주세요.</p>' +
+        '<button class="btn btn--soft btn--block mt-14" type="button" onclick="location.reload()">다시 시도</button></div>';
+      return;
     }
 
     state.ready = true;
     onRoute();
+    subscribe();
   }
 
   function registerSW() {

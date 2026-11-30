@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>문서관리</title>
-<meta name="description" content="공문, 계획서, 회의록, 증빙까지 — 내 문서를 한곳에 모아 두고 바로 찾는 개인 문서함입니다.">
+<meta name="description" content="공문, 계획서, 회의록, 증빙까지 — 내 문서를 한곳에 모아 두고 어느 기기에서든 바로 찾는 클라우드 문서함입니다.">
 
 <!-- 홈 화면에 추가(PWA) -->
 <meta name="theme-color" content="#f4f2ec">
@@ -19,7 +19,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png">
-<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./styles.css?v=2">
 </head>
 <body>
 <div class="app">
@@ -55,6 +55,8 @@
 <input type="file" id="import-input" accept="application/json,.json" hidden>
 <input type="file" id="upload-input" multiple hidden>
 
-<script src="./app.js"></script>
+<script src="./config.js?v=2"></script>
+<script src="./vendor/supabase-js.min.js?v=2"></script>
+<script src="./app.js?v=2"></script>
 </body>
 </html>
