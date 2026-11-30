@@ -235,7 +235,14 @@
   }
 
   function safeName(name) {
-    return String(name || 'file').replace(/[\\/:*?"<>|#%]+/g, '_').slice(-140);
+    const s = String(name || 'file');
+    const dot = s.lastIndexOf('.');
+    const extRaw = dot > 0 ? s.slice(dot + 1) : '';
+    const baseRaw = dot > 0 ? s.slice(0, dot) : s;
+    let base = baseRaw.replace(/[^\w.-]+/g, '_').replace(/^[_.-]+|[_.-]+$/g, '').slice(0, 60);
+    if (!base) base = 'file';
+    const ext = extRaw.replace(/[^\w]+/g, '').slice(0, 12);
+    return ext ? base + '.' + ext : base;
   }
 
   async function cloudUpload(file, doc) {

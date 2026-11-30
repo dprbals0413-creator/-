@@ -1,5 +1,5 @@
 /* 문서관리 — 오프라인 셸 캐시 (클라우드 동기화 버전) */
-const CACHE = 'docmanager-v2-cloud';
+const CACHE = 'docmanager-v3-cloud';
 const ASSETS = [
   './',
   './index.html',
