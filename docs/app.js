@@ -811,7 +811,7 @@
             '<span class="row__ic row__ic--ok">' + IC.lock + '</span>' +
             '<span class="row__body"><span class="row__title">개인정보</span>' +
             '<span class="row__desc">문서는 내 Supabase 저장소(doc-manager-cloud)에만 보관합니다</span></span>' +
-          '</div>'+ +
+          '</div>' +
         '</div>' +
       '</section>' +
 
