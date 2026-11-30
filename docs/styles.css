@@ -388,17 +388,17 @@ svg{ width:1em; height:1em; fill:none; stroke:currentColor; stroke-width:1.7; st
 /* ---------- 빈 상태 ---------- */
 .empty{
   text-align:center;
-  padding:44px 20px 36px;
+  padding:32px 20px 28px;
   background:var(--surface);
   border:1px dashed var(--line-2);
   border-radius:var(--r-lg);
 }
 .empty__art{
-  width:74px; height:74px; margin:0 auto 16px;
+  width:62px; height:62px; margin:0 auto 13px;
   border-radius:22px;
   background:linear-gradient(150deg,#eef3ff,#f8f5ea);
   display:flex; align-items:center; justify-content:center;
-  font-size:32px; color:#9aa9c9;
+  font-size:27px; color:#9aa9c9;
   border:1px solid #e4e7f5;
 }
 .empty h3{ font-size:15.5px; font-weight:800; letter-spacing:-0.02em; }
@@ -701,8 +701,7 @@ details.help[open] summary::after{ content:"−"; }
   border:1px solid var(--line);
   background:var(--surface);
   overflow:hidden;
-  min-height:120px;
-  display:flex; align-items:center; justify-content:center;
+  min-height:110px;
 }
 .preview img{ display:block; width:100%; height:auto; max-height:52dvh; object-fit:contain; background:#f7f5f0; }
 .preview iframe{ width:100%; height:56dvh; border:0; background:#fff; }

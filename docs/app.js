@@ -418,8 +418,7 @@
     const trash = trashedDocs().length;
     const ownBytes = docs.reduce((s, d) => s + (d.size || 0), 0);
     const quota = state.quota || 0;
-    const used = state.usage || ownBytes;
-    const pct = quota ? Math.min(100, Math.max(1.5, (used / quota) * 100)) : Math.min(100, Math.max(1.5, ownBytes / (1024 * 1024 * 1024) * 100));
+    const pct = quota ? Math.min(100, Math.max(1.5, (ownBytes / quota) * 100)) : Math.min(100, Math.max(1.5, ownBytes / (1024 * 1024 * 1024) * 100));
 
     const html = [
       headBlock('내 문서함', '문서관리', null,
@@ -427,8 +426,8 @@
 
       '<section class="card stat">' +
         '<div class="stat__top">' +
-          '<span class="stat__label">저장 공간</span>' +
-          '<span class="stat__value">' + esc(fmtSize(used)) + (quota ? ' / ' + esc(fmtSize(quota)) : '') + '</span>' +
+          '<span class="stat__label">문서 용량</span>' +
+          '<span class="stat__value">' + esc(fmtSize(ownBytes)) + (quota ? ' / ' + esc(fmtSize(quota)) : '') + '</span>' +
         '</div>' +
         '<div class="meter"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
         '<div class="stat__grid">' +
@@ -1015,7 +1014,7 @@
         '<div class="actionrow">' +
           '<button class="btn btn--soft" type="button" data-action="download">' + IC.download + ' 다운로드</button>' +
           '<button class="btn btn--ghost" type="button" data-action="share">' + IC.share + ' 공유</button>' +
-          '<button class="btn btn--ghost" type="button" data-action="open-tab" aria-label="새 탭에서 열기">' + IC.doc + '</button>' +
+          '<button class="btn btn--ghost" type="button" data-action="open-tab" aria-label="새 탭에서 열기">' + IC.doc + ' 새 탭</button>' +
         '</div>' +
         (inTrash
           ? '<div class="card mt-14" style="padding:14px"><p style="font-size:12.5px;color:var(--muted);line-height:1.6">휴지통에 있는 문서예요. 복원하면 원래 폴더로 돌아갑니다.</p>' +
