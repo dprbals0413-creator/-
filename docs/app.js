@@ -1125,8 +1125,14 @@
       return;
     }
     if (kind === 'pdf') {
-      box.innerHTML = '<iframe src="' + url + '#view=FitH&toolbar=0' + '" title="PDF 미리보기" loading="lazy"></iframe>' +
-        '<div class="preview__cap">PDF 미리보기 · 안 보이면 <button type="button" data-action="open-tab" style="border:0;background:none;color:var(--primary);font-weight:700;font-size:11px;cursor:pointer;padding:0">새 탭에서 열기</button></div>';
+      box.innerHTML =
+        '<object class="preview__pdf" data="' + url + '#view=FitH' + '" type="application/pdf" aria-label="PDF 미리보기">' +
+          '<div class="preview__empty">' + fileIcon(doc) +
+            '<p><b>PDF 미리보기</b>를 이 브라우저가 열지 못했어요.<br>아래 <b>새 탭</b>이나 <b>다운로드</b>로 확인해 주세요.</p>' +
+            '<button class="btn btn--sm btn--soft" type="button" data-action="open-tab">새 탭에서 열기</button>' +
+          '</div>' +
+        '</object>' +
+        '<div class="preview__cap">PDF 미리보기 · 화면이 비어 있으면 <button type="button" data-action="open-tab" style="border:0;background:none;color:var(--primary);font-weight:700;font-size:11px;cursor:pointer;padding:0">새 탭에서 열기</button></div>';
       return;
     }
     if (isTextLike(doc) || kind === 'txt' || /\.csv$/i.test(doc.name || '')) {

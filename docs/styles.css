@@ -705,6 +705,8 @@ details.help[open] summary::after{ content:"−"; }
 }
 .preview img{ display:block; width:100%; height:auto; max-height:52dvh; object-fit:contain; background:#f7f5f0; }
 .preview iframe{ width:100%; height:56dvh; border:0; background:#fff; }
+.preview__pdf{ display:block; width:100%; height:56dvh; border:0; background:#fff; }
+.preview__pdf.preview__pdf--small{ height:auto; }
 .preview pre{
   margin:0; padding:14px;
   width:100%;
