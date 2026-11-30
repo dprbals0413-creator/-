@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>문서관리</title>
+<meta name="description" content="공문, 계획서, 회의록, 증빙까지 — 내 문서를 한곳에 모아 두고 바로 찾는 개인 문서함입니다.">
+
+<!-- 홈 화면에 추가(PWA) -->
+<meta name="theme-color" content="#f4f2ec">
+<meta name="color-scheme" content="light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="문서관리">
+<meta name="application-name" content="문서관리">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app">
+  <main class="view" id="view" tabindex="-1"></main>
+
+  <button class="fab" id="fab" type="button" aria-label="문서 올리기">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    <span>올리기</span>
+  </button>
+
+  <nav class="tabbar" aria-label="주요 메뉴">
+    <a class="tab" href="#/home" data-tab="home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="M9.5 20.5v-6h5v6"/></svg>
+      <span>홈</span>
+    </a>
+    <a class="tab" href="#/docs" data-tab="docs">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10A1.5 1.5 0 0 0 18.5 19V8.5z"/><path d="M13.5 3.5v5h5"/><path d="M8.8 13h6.4M8.8 16.4h4.6"/></svg>
+      <span>문서함</span>
+    </a>
+    <a class="tab" href="#/folders" data-tab="folders">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l1.8 2.2H19a1.5 1.5 0 0 1 1.5 1.5V18A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18z"/></svg>
+      <span>폴더</span>
+    </a>
+    <a class="tab" href="#/settings" data-tab="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 13.6a7.6 7.6 0 0 0 0-3.2l1.5-1.2-1.8-3.1-1.8.7a7.7 7.7 0 0 0-2.8-1.6L14.2 3H9.8l-.3 2.2a7.7 7.7 0 0 0-2.8 1.6l-1.8-.7-1.8 3.1 1.5 1.2a7.6 7.6 0 0 0 0 3.2l-1.5 1.2 1.8 3.1 1.8-.7a7.7 7.7 0 0 0 2.8 1.6l.3 2.2h4.4l.3-2.2a7.7 7.7 0 0 0 2.8-1.6l1.8.7 1.8-3.1z"/></svg>
+      <span>설정·백업</span>
+    </a>
+  </nav>
+</div>
+
+<div class="layer" id="sheets" aria-live="polite"></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<input type="file" id="import-input" accept="application/json,.json" hidden>
+<input type="file" id="upload-input" multiple hidden>
+
+<script src="./app.js"></script>
+</body>
+</html>
