@@ -1858,7 +1858,7 @@
 
   function registerSW() {
     if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('./sw.js').catch(function () { /* 오프라인 캐시는 없어도 동작 */ });
+    navigator.serviceWorker.register('./sw.js?v=4').catch(function () { /* 오프라인 캐시는 없어도 동작 */ });
   }
 
   if (document.readyState === 'complete') registerSW();

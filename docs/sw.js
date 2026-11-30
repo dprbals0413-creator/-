@@ -1,5 +1,5 @@
 /* 문서관리 — 오프라인 셸 캐시 (클라우드 동기화 버전) */
-const CACHE = 'docmanager-v3-cloud';
+const CACHE = 'docmanager-v4-cloud';
 const ASSETS = [
   './',
   './index.html',
@@ -15,7 +15,9 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((c) => Promise.all(ASSETS.map((u) => c.add(u).catch(() => null))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -26,6 +28,25 @@ self.addEventListener('activate', (event) => {
       .then(() => self.clients.claim())
   );
 });
+
+// 캐시를 먼저 보여 주고, 뒤에서 새 파일로 바꿔 둡니다 (다음 실행부터 최신)
+function fromCacheThenUpdate(event, req) {
+  const fresh = fetch(req).then((res) => {
+    if (res && res.status === 200 && res.type === 'basic') {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+    }
+    return res;
+  }).catch(() => null);
+
+  return caches.match(req).then((hit) => {
+    if (hit) {
+      event.waitUntil(fresh);
+      return hit;
+    }
+    return fresh.then((res) => res || caches.match('./index.html'));
+  });
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -49,18 +70,5 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 앱 코드·설정은 캐시를 먼저 주되, 뒤에서 새 파일로 갱신 (다음 실행부터 최신)
-  const revalidate = (hit) => {
-    const fresh = fetch(req).then((res) => {
-      if (res && res.status === 200 && res.type === 'basic') {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-      }
-      return res;
-    }).catch(() => null);
-    if (hit) { event.waitUntil(revalidate(null)); return hit; }
-    return revalidate(null).then((res) => res || caches.match('./index.html'));
-  };
-
-  event.respondWith(caches.match(req).then(revalidate));
+  event.respondWith(fromCacheThenUpdate(event, req));
 });
