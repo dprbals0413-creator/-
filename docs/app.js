@@ -451,6 +451,9 @@
         body: COPY.emptyBody,
         cta: { label: '문서 올리기', action: 'upload' },
       }) + '</div>');
+      html.push('<p class="note" style="text-align:center;margin-top:12px">' +
+        esc(state.folders.slice(0, 3).map(function (f) { return f.name; }).join(' · ')) +
+        (state.folders.length > 3 ? ' 등 ' : ' ') + '기본 폴더 ' + state.folders.length + '개가 준비되어 있어요.</p>');
     } else {
       html.push(
         '<section class="section">' +
@@ -460,12 +463,14 @@
       );
     }
 
-    html.push(
-      '<section class="section">' +
-        '<div class="sec-head"><h2>폴더</h2><button class="link" type="button" data-action="go" data-view="folders">폴더 관리</button></div>' +
-        '<div class="folders">' + state.folders.slice(0, 4).map(folderCard).join('') + '</div>' +
-      '</section>'
-    );
+    if (docs.length > 0) {
+      html.push(
+        '<section class="section">' +
+          '<div class="sec-head"><h2>폴더</h2><button class="link" type="button" data-action="go" data-view="folders">폴더 관리</button></div>' +
+          '<div class="folders">' + state.folders.slice(0, 4).map(folderCard).join('') + '</div>' +
+        '</section>'
+      );
+    }
 
     return html.join('');
   }
