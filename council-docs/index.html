@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>자치회 문서관리</title>
+<meta name="description" content="왼쪽에서 쓰면 오른쪽에 자치회 양식 그대로 나타납니다. 회의록·계획서·제안서·출석부·안내문을 모든 기기에서 자동 저장.">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-title" content="자치회 문서">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f5c43'/%3E%3Cpath d='M20 16h24a2 2 0 0 1 2 2v28a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2V18a2 2 0 0 1 2-2z' fill='none' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M24 26h16M24 33h16M24 40h9' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./styles.css?v=1">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="topbar">
+    <button class="tb-btn tb-btn--icon" id="btnList" type="button" aria-label="문서 목록 열기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      <span class="tb-btn-txt">문서</span>
+    </button>
+
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">자</div>
+      <div class="brand-txt">
+        <strong>자치회 문서관리</strong>
+        <span>성애원 아동자치회</span>
+      </div>
+    </div>
+
+    <div class="tb-right">
+      <span class="save-chip" id="saveChip" data-state="idle">준비 중</span>
+      <button class="tb-btn" id="btnNew" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span class="tb-btn-txt">새 문서</span>
+      </button>
+      <button class="tb-btn" id="btnPrint" type="button" title="인쇄 또는 PDF로 저장">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5"/><path d="M7 18H5a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M7 14h10v6H7z"/></svg>
+        <span class="tb-btn-txt">인쇄·PDF</span>
+      </button>
+      <button class="tb-btn tb-btn--icon" id="btnMore" type="button" aria-label="더보기 메뉴" aria-haspopup="true" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      </button>
+      <div class="menu" id="moreMenu" hidden>
+        <button type="button" data-act="rename">이름 바꾸기</button>
+        <button type="button" data-act="dup">복제하기</button>
+        <button type="button" data-act="switch">양식 바꾸기</button>
+        <button type="button" data-act="print">인쇄 · PDF 저장</button>
+        <div class="menu-sep"></div>
+        <button type="button" data-act="delete" class="danger">삭제하기</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="segs" id="segs" role="tablist" aria-label="화면 보기 방식">
+    <button type="button" data-mode="edit" class="on" role="tab" aria-selected="true">작성</button>
+    <button type="button" data-mode="preview" role="tab" aria-selected="false">양식 보기</button>
+    <button type="button" data-mode="split" role="tab" aria-selected="false">나란히</button>
+  </div>
+
+  <main class="split" id="split" data-mode="split">
+    <section class="pane pane--edit" id="editPane" aria-label="작성">
+      <div id="editor" class="editor"></div>
+    </section>
+
+    <section class="pane pane--preview" id="previewPane" aria-label="양식 미리보기">
+      <div class="pv-bar">
+        <span class="pv-label">양식 미리보기</span>
+        <span class="pv-kind" id="pvKind">A4</span>
+        <button type="button" class="pv-zoom" id="btnZoom" hidden>확대</button>
+      </div>
+      <div class="sheet-wrap" id="sheetWrap">
+        <div class="sheet-fit" id="sheetFit">
+          <div id="sheetScaler">
+            <article class="sheet" id="sheet"></article>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="banner" id="banner" hidden></div>
+</div>
+
+<div class="drawer-bg" id="drawerBg" hidden></div>
+<aside class="drawer" id="drawer" aria-label="문서 목록" aria-hidden="true">
+  <div class="drawer-h">
+    <div>
+      <strong>문서함</strong>
+      <span class="drawer-count" id="docCount">0</span>
+    </div>
+    <button class="icon-btn" id="btnCloseDrawer" type="button" aria-label="닫기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="drawer-list" id="docList"></div>
+  <div class="drawer-foot">
+    <button class="btn btn--primary btn--block" id="btnNew2" type="button">＋ 새 문서 만들기</button>
+    <p class="drawer-note">모든 기기에서 자동 저장 · 로그인 없이 사용</p>
+  </div>
+</aside>
+
+<div class="modal-bg" id="modalBg" hidden></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true" hidden></div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="./vendor/supabase-js.min.js"></script>
+<script src="./config.js?v=1"></script>
+<script src="./app.js?v=1"></script>
+</body>
+</html>
