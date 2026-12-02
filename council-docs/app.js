@@ -340,13 +340,13 @@
   }
 
   function attStats(members) {
-    var list = (members || []).filter(function (m) { return has(m.name) || has(m.status); });
+    /* 이름이 적힌 위원만 집계합니다 (빈 줄은 인원에 넣지 않음) */
+    var list = (members || []).filter(function (m) { return has(m.name); });
     var o = 0, late = 0, abs = 0;
     list.forEach(function (m) {
       var s = String(m.status || '').trim();
       if (s === '△') late++;
       else if (s === 'X') abs++;
-      else if (s === 'O' || s === '') o++;
       else o++;
     });
     var total = list.length;
@@ -448,7 +448,7 @@
     },
 
     attendance: function (d) {
-      var mem = (d.members || []).filter(function (m) { return has(m.name) || has(m.status) || has(m.role); });
+      var mem = (d.members || []).filter(function (m) { return has(m.name) || has(m.role); });
       var st = attStats(mem);
       var body = mem.length ? mem.map(function (m, i) {
         var s = String(m.status || '').trim();
