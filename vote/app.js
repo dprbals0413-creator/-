@@ -395,7 +395,9 @@
         </div>
         <span class="chip">공개 중</span>
       </div>
+      <div class="result-grid">
       ${s.positions.map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
+      </div>
     </section>`;
   }
 
@@ -523,7 +525,7 @@
       ${steps}
       <h2 class="step-lead">직책별 투표</h2>
       <p class="step-desc">직책마다 <b>찬성 · 반대 · 기권</b>을 고르거나 후보 1명을 선택합니다. 제출 전에 다시 확인할 수 있습니다.</p>
-      ${blocks}
+      <div class="pos-grid">${blocks}</div>
     </main>
     <div class="bottom-bar">
       <button class="btn btn-ghost" style="flex:0 0 96px" data-a="step-prev">이전</button>
@@ -760,36 +762,44 @@
     const voted = r ? r.voters : 0;
     const rate = roster.length ? Math.round((voted / roster.length) * 100) : 0;
     return `<section class="card" style="margin-top:0">
-      <div class="stat-grid">
-        <div class="stat"><div class="num">${roster.length}</div><div class="lab">등록 유권자</div></div>
-        <div class="stat"><div class="num">${voted}</div><div class="lab">투표 참여</div></div>
-      </div>
-      <div class="turnout">
-        <div class="turnout-head"><span>투표율</span><b>${rate}%</b></div>
-        <div class="bar"><i class="approve" style="width:${rate}%"></i></div>
-        <p class="card-sub" style="margin-top:9px">등록된 유권자 ${roster.length}명 중 ${voted}명이 투표했습니다.</p>
-      </div>
+      <div class="voter-top">
+        <div class="voter-summary">
+          <div class="stat-grid">
+            <div class="stat"><div class="num">${roster.length}</div><div class="lab">등록 유권자</div></div>
+            <div class="stat"><div class="num">${voted}</div><div class="lab">투표 참여</div></div>
+          </div>
+          <div class="turnout">
+            <div class="turnout-head"><span>투표율</span><b>${rate}%</b></div>
+            <div class="bar"><i class="approve" style="width:${rate}%"></i></div>
+            <p class="card-sub" style="margin-top:9px">등록된 유권자 ${roster.length}명 중 ${voted}명이 투표했습니다.</p>
+          </div>
+        </div>
 
-      <h3 class="card-title" style="margin-top:24px">개별 등록</h3>
-      <p class="card-sub">이름과 번호를 넣으면 그 사람만 투표할 수 있습니다.</p>
-      <div class="voter-add">
-        <input class="input" id="nv-name" autocomplete="off" placeholder="이름" aria-label="이름">
-        <input class="input code" id="nv-code" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="번호" aria-label="번호">
-        <button class="btn btn-primary" data-a="voter-add">명단에 등록</button>
-      </div>
+        <div class="voter-forms">
+          <h3 class="card-title">개별 등록</h3>
+          <p class="card-sub">이름과 번호를 넣으면 그 사람만 투표할 수 있습니다.</p>
+          <div class="voter-add">
+            <input class="input" id="nv-name" autocomplete="off" placeholder="이름" aria-label="이름">
+            <input class="input code" id="nv-code" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="번호" aria-label="번호">
+            <button class="btn btn-primary" data-a="voter-add">명단에 등록</button>
+          </div>
 
-      <h3 class="card-title" style="margin-top:26px">여러 명 한 번에 등록</h3>
-      <p class="card-sub">한 줄에 한 명씩 <b>이름, 번호</b> 또는 <b>이름 번호</b>로 입력하세요.</p>
-      <textarea class="input textarea" id="nv-bulk" rows="6" placeholder="김민수, 1001&#10;이서연, 1002"></textarea>
-      <button class="btn btn-ghost" style="margin-top:10px" data-a="voter-bulk">일괄 등록</button>
+          <h3 class="card-title" style="margin-top:22px">여러 명 한 번에 등록</h3>
+          <p class="card-sub">한 줄에 한 명씩 <b>이름, 번호</b> 또는 <b>이름 번호</b>로 입력하세요.</p>
+          <textarea class="input textarea" id="nv-bulk" rows="4" placeholder="김민수, 1001&#10;이서연, 1002"></textarea>
+          <button class="btn btn-ghost" style="margin-top:10px" data-a="voter-bulk">일괄 등록</button>
+        </div>
+      </div>
 
       <h3 class="card-title" style="margin-top:26px">등록 명단 <span style="font-size:12.5px;color:var(--muted);font-weight:700">${roster.length}명</span></h3>
+      <div class="voter-list">
       ${roster.length
         ? roster.map((v) => `<div class="voter-row">
             <span class="vn">${esc(v.name)}</span>
             <button class="mini-del" data-a="voter-del" data-id="${esc(v.id)}" aria-label="${esc(v.name)} 삭제">${ICON.trash}</button>
           </div>`).join("")
         : `<p class="card-sub" style="margin-top:10px;color:var(--danger)">등록된 유권자가 없습니다. 명단을 등록해야 누구도 투표할 수 없습니다.</p>`}
+      </div>
       <p class="admin-tip">명단에는 이름과 해시만 저장하고 번호 원문은 저장하지 않습니다. 같은 사람을 번호만 바꿔 다시 등록하면 별개 유권자로 들어가니 주의하세요.</p>
     </section>`;
   }
@@ -801,6 +811,7 @@
         <div><h3 class="card-title">후보 · 투표 방식 관리</h3>
         <p class="card-sub">직책마다 투표 방식을 바꾸고 후보 이름·소개를 바로 수정합니다.</p></div>
       </div>
+      <div class="pos-grid">
       ${s.positions.map((pos) => {
         const cands = state.candidates.filter((c) => c.position === pos);
         const mode = modeOf(pos);
@@ -829,6 +840,7 @@
           </div>
         </div>`;
       }).join("")}
+      </div>
       <div style="margin-top:22px">
         <button class="btn btn-ghost" data-a="cand-save">이름·소개 저장</button>
       </div>
@@ -847,7 +859,9 @@
         <div class="stat"><div class="num">${r.voters}</div><div class="lab">총 투표자</div></div>
         <div class="stat"><div class="num">${r.ballotCount}</div><div class="lab">저장된 선택 수</div></div>
       </div>
+      <div class="result-grid">
       ${state.settings.positions.map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
+      </div>
       <div style="margin-top:20px">
         <button class="btn btn-ghost" data-a="results-reload">새로고침</button>
       </div>
