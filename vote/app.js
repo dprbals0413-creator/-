@@ -430,6 +430,109 @@
     return { lines, total: lines.reduce((a, x) => a + x.count, 0), subject: null };
   }
 
+  /* ---------- 구글 시트로 내보내기 ---------- */
+  function fmtPct(x) {
+    const v = Math.round((Number(x) || 0) * 10) / 10;
+    return (Number.isInteger(v) ? v : v.toFixed(1)) + "%";
+  }
+
+  function buildResultTable() {
+    const s = state.settings;
+    const r = state.admin.results;
+    const roster = state.roster || [];
+    const voters = r ? r.voters : 0;
+    const rate = roster.length ? (voters / roster.length) * 100 : 0;
+    const title = String(s.election_title || "자치회 임원 선거").replace(/\n+/g, " ").trim();
+    const rows = [];
+    rows.push([title + " 개표 결과"]);
+    rows.push(["집계 시각", nowStamp() + " (한국 시간)"]);
+    rows.push(["선거 상태", STATUS[s.status].label]);
+    rows.push(["등록 유권자", `${roster.length}명`]);
+    rows.push(["투표 참여", `${voters}명`]);
+    rows.push(["투표율", fmtPct(rate)]);
+    rows.push([]);
+    rows.push(["직책", "투표 방식", "구분", "득표수", "득표율"]);
+    s.positions.forEach((pos) => {
+      const rr = resultLinesFor(pos, (r && r.counts[pos]) || {});
+      const modeLabel = modeOf(pos) === "yesno" ? "찬성·반대·기권" : "후보 중 1명";
+      const head = rr.subject ? `${pos} (${rr.subject.name})` : pos;
+      rr.lines.forEach((l) => {
+        rows.push([head, modeLabel, l.name, String(l.count),
+          fmtPct(rr.total ? (l.count / rr.total) * 100 : 0)]);
+      });
+      rows.push([head, modeLabel, "합계", String(rr.total), rr.total ? "100%" : "0%"]);
+    });
+    rows.push([]);
+    rows.push(["※ 무기명 분리 저장 원칙에 따라 개별 투표자가 무엇을 선택했는지는 포함하지 않습니다."]);
+    return rows;
+  }
+
+  function toCSV(rows) {
+    return rows.map((row) => row.map((cell) => {
+      const v = String(cell == null ? "" : cell);
+      const needQuote = v.indexOf(",") >= 0 || v.indexOf('"') >= 0 ||
+        v.indexOf("\n") >= 0 || v.indexOf("\r") >= 0;
+      return needQuote ? '"' + v.split('"').join('""') + '"' : v;
+    }).join(",")).join("\r\n");
+  }
+
+  function toTSV(rows) {
+    return rows.map((row) => row.map((cell) =>
+      String(cell == null ? "" : cell).replace(/[\t\r\n]+/g, " ")
+    ).join("\t")).join("\n");
+  }
+
+  function exportCSV() {
+    const csv = "\uFEFF" + toCSV(buildResultTable());
+    const stamp = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(new Date()).replace(/-/g, "");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `자치회_선거_개표결과_${stamp}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast("CSV 파일을 내려받았습니다.");
+  }
+
+  async function copyTSV() {
+    const tsv = toTSV(buildResultTable());
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(tsv);
+      toast("표를 복사했습니다. 구글 시트에서 붙여넣기 하세요.");
+      return;
+    } catch (e) {
+      /* 클립보드 권한이 없으면 예전 방식으로 복사 */
+    }
+    const ta = document.createElement("textarea");
+    ta.value = tsv;
+    ta.setAttribute("readonly", "readonly");
+    ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "0";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+    toast(ok
+      ? "표를 복사했습니다. 구글 시트에서 붙여넣기 하세요."
+      : "복사하지 못했습니다. CSV로 내려받아 주세요.");
+  }
+
+  function exportButtons() {
+    return `<div class="export-row">
+      <button class="btn btn-ghost" data-a="export-csv">구글 시트용 CSV 내려받기 (.csv)</button>
+      <button class="btn btn-ghost" data-a="export-copy">표 복사 (구글 시트 붙여넣기)</button>
+    </div>`;
+  }
+
   function renderResultSet(pos, counts) {
     const r = resultLinesFor(pos, counts);
     const pct = (n) => (r.total ? Math.round((n / r.total) * 100) : 0);
@@ -862,7 +965,8 @@
       <div class="result-grid">
       ${state.settings.positions.map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
       </div>
-      <div style="margin-top:20px">
+      ${exportButtons()}
+      <div style="margin-top:8px">
         <button class="btn btn-ghost" data-a="results-reload">새로고침</button>
       </div>
       <p class="admin-tip">투표가 들어오면 새로고침 없이 자동으로 갱신됩니다.</p>
@@ -872,6 +976,12 @@
   function adminData() {
     const s = state.settings;
     return `<section class="card" style="margin-top:0">
+      <h3 class="card-title">구글 시트로 저장</h3>
+      <p class="card-sub">개표 결과와 투표율을 표로 내보냅니다. 개별 투표자가 무엇을 선택했는지는 포함되지 않습니다.</p>
+      ${exportButtons()}
+      <p class="admin-tip">· CSV는 UTF-8(BOM)이라 구글 시트·엑셀에서 바로 열립니다. 드라이브에 올린 뒤 ‘연결된 시트로 열기’하면 됩니다.<br>· 표 복사는 TSV로 클립보드에 담깁니다. 구글 시트에서 빈 셀을 고르고 Ctrl+V 하면 열이 나뉩니다.</p>
+    </section>
+    <section class="card">
       <h3 class="card-title">테스트 투표 데이터 초기화</h3>
       <p class="card-sub">연습용으로 넣은 참여 기록과 투표지를 모두 지우고 <b>0명</b>부터 다시 시작합니다. 후보자와 선거 설정은 그대로 남습니다.</p>
       <div style="margin-top:16px">
@@ -1371,6 +1481,8 @@
       case "sample-reset": resetSamples(); break;
       case "votes-clear": clearVotes(); break;
       case "results-reload": el.textContent = "불러오는 중…"; refreshResults().then(render); break;
+      case "export-csv": exportCSV(); break;
+      case "export-copy": copyTSV(); break;
       case "reload": state.loading = true; render(); bootstrap(); break;
       default: break;
     }

@@ -648,6 +648,18 @@ a { color: inherit; }
   white-space: nowrap;
 }
 
+/* ---------- 구글 시트 내보내기 ---------- */
+.export-row {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+.export-row .btn {
+  height: 50px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
 /* ---------- 묶음 (모바일 1열) ---------- */
 .pos-grid,
 .result-grid,
@@ -1007,6 +1019,7 @@ a { color: inherit; }
   }
   .voter-list { column-count: 2; column-gap: 40px; }
   .voter-list .voter-row { break-inside: avoid; }
+  .export-row { grid-template-columns: 1fr 1fr; gap: 12px; }
 
   /* 하단 버튼 바 */
   .bottom-bar {
