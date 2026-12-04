@@ -595,6 +595,12 @@
     return t + " 선출 결과 공고";
   }
 
+  function noticeDocNo() {
+    const m = String((state.settings && state.settings.election_title) || "").match(/(20\d{2})/);
+    const year = m ? m[1] : String(new Date().getFullYear());
+    return `문서번호 제 ${year}-01호`;
+  }
+
   /** 직책별 표의 판정 문구 */
   function noticeVerdict(pos, rr) {
     const of = (tone) => {
@@ -654,7 +660,7 @@
         <article class="notice" id="vote-notice">
           <div class="nt-head">
             <p class="nt-org">${esc(s.committee_label)}</p>
-            <p class="nt-doc">문서번호 제 2027-01호</p>
+            <p class="nt-doc">${esc(noticeDocNo())}</p>
           </div>
           <h1 class="nt-title">${esc(title)}</h1>
           <div class="nt-rule"></div>
