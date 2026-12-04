@@ -442,7 +442,8 @@
     const roster = state.roster || [];
     const voters = r ? r.voters : 0;
     const rate = roster.length ? (voters / roster.length) * 100 : 0;
-    const title = String(s.election_title || "자치회 임원 선거").replace(/\n+/g, " ").trim();
+    const title = String(s.election_title || "자치회 임원 선거")
+      .replace(/\n+/g, " ").replace(/\s*안내\s*$/, "").trim() || "자치회 임원 선거";
     const rows = [];
     rows.push([title + " 개표 결과"]);
     rows.push(["집계 시각", nowStamp() + " (한국 시간)"]);
