@@ -197,7 +197,7 @@ a { color: inherit; }
   border-radius: 10px;
 }
 .status-pill svg { width: 17px; height: 17px; flex: none; }
-.status-pill.is-open { background: #F2F7F4; color: #0E7350; }
+.status-pill.is-open { background: #F3F7F5; color: #0F2747; }
 .status-pill.is-upcoming { background: #FBF6EA; color: #7E5607; }
 .status-pill.is-closed { background: #F2F5FA; color: #0F2747; }
 
