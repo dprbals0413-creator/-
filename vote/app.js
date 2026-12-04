@@ -176,7 +176,23 @@
     o.election_title = o.election_title || "2027년 자치회\n임원 선거 안내";
     o.committee_label = o.committee_label || "2027년 자치회 선거관리위원회";
     o.position_modes = normalizeModes(o.position_modes, o.positions);
+    o.position_active = normalizeActive(o.position_active, o.positions);
     return o;
+  }
+
+  function normalizeActive(map, positions) {
+    const src = (map && typeof map === "object") ? map : {};
+    const out = {};
+    positions.forEach((p) => { out[p] = src[p] === false ? false : true; });
+    if (!positions.some((p) => out[p])) positions.forEach((p) => { out[p] = true; });
+    return out;
+  }
+
+  /** 이번 선거에 포함된 직책 (제외한 직책은 투표·개표·CSV에서 뺍다) */
+  function activePositions() {
+    const s = state.settings;
+    if (!s) return POS_DEFAULT.slice();
+    return s.positions.filter((p) => s.position_active[p] !== false);
   }
 
   function normalizeModes(modes, positions) {
@@ -335,15 +351,16 @@
     const s = state.settings;
     const st = STATUS[s.status];
     const titleHtml = esc(s.election_title).replace(/\n/g, "<br>");
+    const active = activePositions();
     const groups = { yesno: [], choice: [] };
-    s.positions.forEach((p) => groups[modeOf(p)].push(p));
+    active.forEach((p) => groups[modeOf(p)].push(p));
     const modeText = groups.yesno.length && groups.choice.length
       ? `${groups.yesno.join("·")} 찬성·반대·기권 / ${groups.choice.join("·")} 후보 선택`
       : (groups.choice.length ? "후보 중 1명 선택 · 기권" : "찬성 · 반대 · 기권");
     const rows = [
       ["투표 시작 일시", fmtKST(s.start_at)],
       ["투표 종료 일시", fmtKST(s.end_at)],
-      ["선출 직책", s.positions.join(" · ")],
+      ["선출 직책", active.length ? active.join(" · ") : "선출 직책 없음"],
       ["투표 방식", modeText],
       ["투표 자격", "사전 등록된 선거인만 투표"],
       ["투표 보안 원칙", "1인 1표 · 무기명 분리 저장"]
@@ -396,7 +413,7 @@
         <span class="chip">공개 중</span>
       </div>
       <div class="result-grid">
-      ${s.positions.map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
+      ${activePositions().map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
       </div>
     </section>`;
   }
@@ -453,7 +470,7 @@
     rows.push(["투표율", fmtPct(rate)]);
     rows.push([]);
     rows.push(["직책", "투표 방식", "구분", "득표수", "득표율"]);
-    s.positions.forEach((pos) => {
+    activePositions().forEach((pos) => {
       const rr = resultLinesFor(pos, (r && r.counts[pos]) || {});
       const modeLabel = modeOf(pos) === "yesno" ? "찬성·반대·기권" : "후보 중 1명";
       const head = rr.subject ? `${pos} (${rr.subject.name})` : pos;
@@ -583,7 +600,7 @@
 
     // step 2: 직책별 선택
     const picks = state.ballot.picks;
-    const blocks = state.settings.positions.map((pos, i) => {
+    const blocks = activePositions().map((pos, i) => {
       const mode = modeOf(pos);
       const cands = state.candidates.filter((c) => c.position === pos);
       const picked = picks[pos];
@@ -640,7 +657,7 @@
   function renderReview() {
     const b = state.ballot;
     const s = state.settings;
-    const rows = s.positions.map((pos) => {
+    const rows = activePositions().map((pos) => {
       const p = b.picks[pos] || {};
       let label = "선택 없음";
       if (modeOf(pos) === "yesno") {
@@ -920,8 +937,12 @@
         const cands = state.candidates.filter((c) => c.position === pos);
         const mode = modeOf(pos);
         const subject = cands[0] || null;
+        const included = state.settings.position_active[pos] !== false;
         return `<div class="pos-block" style="margin-top:22px">
-          <div class="pos-head"><h3>${esc(pos)}</h3><span class="cnt">${cands.length}명</span></div>
+          <div class="pos-head"><h3>${esc(pos)}</h3><span class="cnt">${cands.length}명</span>
+            <button class="pos-switch ${included ? "on" : ""}" data-a="pos-toggle" data-pos="${esc(pos)}"
+              aria-pressed="${included ? "true" : "false"}">${included ? "포함" : "제외"}</button></div>
+          ${included ? "" : `<p class="mode-note" style="color:var(--danger);margin-top:2px">이번 선거에서 <b>제외</b>된 직책입니다. 첫 화면·투표·개표·CSV에서 빠집니다.</p>`}
           <div class="mode-row">
             <button class="mode-opt ${mode === "yesno" ? "on" : ""}" data-a="mode-set" data-pos="${esc(pos)}" data-mode="yesno">찬성 · 반대 · 기권</button>
             <button class="mode-opt ${mode === "choice" ? "on" : ""}" data-a="mode-set" data-pos="${esc(pos)}" data-mode="choice">후보 중 1명</button>
@@ -951,7 +972,7 @@
       <div style="margin-top:10px">
         <button class="btn btn-ghost" data-a="sample-reset">샘플 후보 1명씩으로 초기화</button>
       </div>
-      <p class="admin-tip">‘찬성 · 반대 · 기권’ 방식에서는 그 직책의 첫 번째 후보가 찬반 대상이 됩니다. 후보를 여러 명 두려면 ‘후보 중 1명’으로 바꾸세요. 샘플 초기화는 지금 후보를 모두 지우고 직책별 예시 후보 1명과 찬성·반대·기권 방식으로 되돌립니다.</p>
+      <p class="admin-tip">직책 옆 <b>포함 / 제외</b>로 이번 선거에 뽑을 직책만 남길 수 있습니다(최소 1개). ‘찬성 · 반대 · 기권’ 방식에서는 그 직책의 첫 번째 후보가 찬반 대상이 됩니다. 샘플 초기화는 후보를 모두 지우고 직책별 예시 후보 1명으로 되돌립니다.</p>
     </section>`;
   }
 
@@ -964,7 +985,7 @@
         <div class="stat"><div class="num">${r.ballotCount}</div><div class="lab">저장된 선택 수</div></div>
       </div>
       <div class="result-grid">
-      ${state.settings.positions.map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
+      ${activePositions().map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
       </div>
       ${exportButtons()}
       <div style="margin-top:8px">
@@ -1042,7 +1063,7 @@
   }
 
   function toReview() {
-    const missing = state.settings.positions.filter((p) => !state.ballot.picks[p]);
+    const missing = activePositions().filter((p) => !state.ballot.picks[p]);
     if (missing.length) { toast("모든 직책을 선택하거나 기권해 주세요."); return; }
     state.ballot.step = 3;
     state.view = "review";
@@ -1054,7 +1075,7 @@
     if (state.busy) return;
     state.busy = true;
     render();
-    const ballots = state.settings.positions.map((pos) => {
+    const ballots = activePositions().map((pos) => {
       const p = state.ballot.picks[pos] || {};
       return p.choice === "abstain"
         ? { position: pos, candidate_id: null, choice: "abstain" }
@@ -1363,6 +1384,25 @@
     toast("삭제했습니다.");
   }
 
+  async function togglePosition(pos) {
+    const s = state.settings;
+    if (!s || s.positions.indexOf(pos) < 0) return;
+    const cur = s.position_active[pos] !== false;
+    if (cur) {
+      const remain = s.positions.filter((p) => p !== pos && s.position_active[p] !== false);
+      if (!remain.length) { toast("최소 한 개 직책은 포함해 두어야 합니다."); return; }
+    }
+    const next = Object.assign({}, s.position_active);
+    next[pos] = !cur;
+    const { data, error } = await sb.from("vote_settings")
+      .update({ position_active: next, updated_at: new Date().toISOString() })
+      .eq("id", "current").select("*").maybeSingle();
+    if (error || !data) { toast("바꾸지 못했습니다."); return; }
+    state.settings = normalizeSettings(data);
+    render();
+    toast(next[pos] ? `${pos}을(를) 이번 선거에 포함했습니다.` : `${pos}을(를) 제외했습니다.`);
+  }
+
   async function setPositionMode(pos, mode) {
     if (!pos || (mode !== "yesno" && mode !== "choice")) return;
     if (modeOf(pos) === mode) return;
@@ -1476,6 +1516,7 @@
       case "cand-save": saveCandidates(); break;
       case "cand-del": deleteCandidate(el.getAttribute("data-id")); break;
       case "mode-set": setPositionMode(el.getAttribute("data-pos"), el.getAttribute("data-mode")); break;
+      case "pos-toggle": togglePosition(el.getAttribute("data-pos")); break;
       case "voter-add": voterAddOne(); break;
       case "voter-bulk": voterBulkAdd(); break;
       case "voter-del": deleteVoter(el.getAttribute("data-id")); break;
