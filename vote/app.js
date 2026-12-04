@@ -14,6 +14,8 @@
     closed: { label: "투표 종료", cls: "closed" }
   };
   const SALT = "vote2027";
+  const MODE_LABEL = { yesno: "찬성 · 반대 · 기권", choice: "후보 중 1명" };
+  const YESNO_LABEL = { approve: "찬성", reject: "반대", abstain: "기권" };
 
   const sb = window.supabase && CFG.SUPABASE_URL
     ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
@@ -29,9 +31,11 @@
     settings: null,
     candidates: [],
     ballot: { step: 1, name: "", code: "", picks: {} },
-    check: { done: false, found: false, at: null, name: "", code: "" },
+    check: { done: false, found: false, registered: true, at: null, name: "", code: "" },
     lastVote: { at: null },
     already: { at: null },
+    roster: [],
+    rosterLoaded: false,
     admin: { authed: false, tab: "settings", results: null, busy: false },
     busy: false,
     channel: null
@@ -171,7 +175,26 @@
     o.positions = Array.isArray(o.positions) && o.positions.length ? o.positions : POS_DEFAULT.slice();
     o.election_title = o.election_title || "2027년 자치회\n임원 선거 안내";
     o.committee_label = o.committee_label || "2027년 자치회 선거관리위원회";
+    o.position_modes = normalizeModes(o.position_modes, o.positions);
     return o;
+  }
+
+  function normalizeModes(modes, positions) {
+    const src = (modes && typeof modes === "object") ? modes : {};
+    const out = {};
+    positions.forEach((p) => { out[p] = src[p] === "choice" ? "choice" : "yesno"; });
+    return out;
+  }
+
+  /** 직책의 투표 방식: yesno(찬성·반대·기권) | choice(후보 중 1명) */
+  function modeOf(pos) {
+    const m = state.settings && state.settings.position_modes;
+    return m && m[pos] === "choice" ? "choice" : "yesno";
+  }
+
+  /** 찬반 투표의 대상 후보 (직책의 첫 번째 후보) */
+  function yesnoSubject(pos) {
+    return state.candidates.filter((c) => c.position === pos)[0] || null;
   }
 
   async function loadCandidates() {
@@ -190,6 +213,14 @@
     });
   }
 
+  async function loadRoster() {
+    const { data, error } = await sb.from("vote_allowed_voters")
+      .select("id,name,voter_hash,created_at").order("created_at");
+    if (error) throw error;
+    state.roster = data || [];
+    state.rosterLoaded = true;
+  }
+
   async function loadResults() {
     const [b, p] = await Promise.all([
       sb.from("vote_ballots").select("position,candidate_id,choice"),
@@ -198,9 +229,14 @@
     if (b.error) throw b.error;
     const counts = {};
     (b.data || []).forEach((row) => {
-      counts[row.position] = counts[row.position] || {};
-      const key = row.choice === "abstain" ? "__abstain" : (row.candidate_id || "__abstain");
-      counts[row.position][key] = (counts[row.position][key] || 0) + 1;
+      const c = counts[row.position] ||
+        (counts[row.position] = { approve: 0, reject: 0, abstain: 0, cand: {} });
+      if (row.choice === "approve") c.approve++;
+      else if (row.choice === "reject") c.reject++;
+      else if (row.choice === "candidate") {
+        const key = row.candidate_id || "__none";
+        c.cand[key] = (c.cand[key] || 0) + 1;
+      } else c.abstain++;
     });
     return { ballotCount: (b.data || []).length, voters: p.count || 0, counts };
   }
@@ -285,7 +321,7 @@
       <section class="card" style="margin-top:0">
         <h2 class="card-title">${missing ? "선거 데이터베이스 준비 중" : "연결에 문제가 있습니다"}</h2>
         <p class="card-sub">${missing
-          ? "투표 표(vote_settings·vote_candidates·vote_participants·vote_ballots)가 아직 만들어지지 않았습니다. 선거관리위원회에서 표를 만든 뒤 다시 열어 주세요."
+          ? "투표 표(vote_settings·vote_candidates·vote_allowed_voters·vote_participants·vote_ballots)가 아직 만들어지지 않았습니다. 선거관리위원회에서 표를 만든 뒤 다시 열어 주세요."
           : esc(state.dbError.message)}</p>
         <div style="margin-top:16px">
           <button class="btn btn-ghost" data-a="reload">다시 시도</button>
@@ -298,10 +334,17 @@
     const s = state.settings;
     const st = STATUS[s.status];
     const titleHtml = esc(s.election_title).replace(/\n/g, "<br>");
+    const groups = { yesno: [], choice: [] };
+    s.positions.forEach((p) => groups[modeOf(p)].push(p));
+    const modeText = groups.yesno.length && groups.choice.length
+      ? `${groups.yesno.join("·")} 찬성·반대·기권 / ${groups.choice.join("·")} 후보 선택`
+      : (groups.choice.length ? "후보 중 1명 선택 · 기권" : "찬성 · 반대 · 기권");
     const rows = [
       ["투표 시작 일시", fmtKST(s.start_at)],
       ["투표 종료 일시", fmtKST(s.end_at)],
       ["선출 직책", s.positions.join(" · ")],
+      ["투표 방식", modeText],
+      ["투표 자격", "사전 등록된 선거인만 투표"],
       ["투표 보안 원칙", "1인 1표 · 무기명 분리 저장"]
     ];
     const canVote = s.status === "open";
@@ -323,7 +366,7 @@
             ${canVote ? "투표하기" : st.label}
           </button>
           <p class="hero-note">${canVote
-            ? "이름과 참여코드로 본인 확인 후 투표합니다.<br>선택한 후보는 참여 기록과 분리해 저장됩니다."
+            ? "선거관리위원회에 등록된 선거인이 이름과 번호로 본인 확인 후 투표합니다.<br>선택한 내용은 참여 기록과 분리해 저장됩니다."
             : s.status === "upcoming"
               ? `${esc(fmtKST(s.start_at))}부터 투표할 수 있습니다.`
               : "투표가 마감되었습니다. 참여 여부는 ‘투표 완료 확인’에서 볼 수 있습니다."}</p>
@@ -351,26 +394,47 @@
         </div>
         <span class="chip">공개 중</span>
       </div>
-      ${s.positions.map((pos) => {
-        const lines = resultLines(pos, r.counts[pos] || {});
-        const total = lines.reduce((a, x) => a + x.count, 0);
-        return `<div class="result-set">
-          <div class="result-name">${esc(pos)} <span>${total}표</span></div>
-          ${lines.map((l, i) => `<div class="bar-row">
-            <span class="nm">${esc(l.name)}</span><span class="ct">${l.count}표 · ${total ? Math.round(l.count / total * 100) : 0}%</span>
-            <div class="bar"><i class="${i % 2 ? "alt" : ""}" style="width:${total ? Math.round(l.count / total * 100) : 0}%"></i></div>
-          </div>`).join("")}
-        </div>`;
-      }).join("")}
+      ${s.positions.map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
     </section>`;
   }
 
-  function resultLines(position, counts) {
-    const lines = state.candidates.filter((c) => c.position === position)
-      .map((c) => ({ name: c.name, count: counts[c.id] || 0 }));
+  function resultLinesFor(pos, counts) {
+    const c = counts || {};
+    if (modeOf(pos) === "yesno") {
+      const lines = [
+        { name: "찬성", count: c.approve || 0, tone: "approve" },
+        { name: "반대", count: c.reject || 0, tone: "reject" },
+        { name: "기권", count: c.abstain || 0, tone: "abstain" }
+      ];
+      return {
+        lines,
+        total: lines.reduce((a, x) => a + x.count, 0),
+        subject: yesnoSubject(pos)
+      };
+    }
+    const lines = state.candidates.filter((x) => x.position === pos)
+      .map((x, i) => ({
+        name: x.name,
+        count: (c.cand && c.cand[x.id]) || 0,
+        tone: i % 2 ? "candidate alt" : "candidate"
+      }));
     lines.sort((a, b) => b.count - a.count);
-    if (counts.__abstain) lines.push({ name: "기권", count: counts.__abstain });
-    return lines;
+    lines.push({ name: "기권", count: c.abstain || 0, tone: "abstain" });
+    return { lines, total: lines.reduce((a, x) => a + x.count, 0), subject: null };
+  }
+
+  function renderResultSet(pos, counts) {
+    const r = resultLinesFor(pos, counts);
+    const pct = (n) => (r.total ? Math.round((n / r.total) * 100) : 0);
+    const title = esc(pos) + (r.subject ? ` · ${esc(r.subject.name)}` : "");
+    return `<div class="result-set">
+      <div class="result-name">${title} <span>${r.total}표</span></div>
+      ${r.lines.map((l) => `<div class="bar-row">
+        <span class="nm ${l.tone}">${esc(l.name)}</span>
+        <span class="ct">${l.count}표 · ${pct(l.count)}%</span>
+        <div class="bar"><i class="${l.tone}" style="width:${pct(l.count)}%"></i></div>
+      </div>`).join("")}
+    </div>`;
   }
 
   /* ---------- 투표 ---------- */
@@ -385,19 +449,20 @@
       <main class="main tight">
         ${steps}
         <h2 class="step-lead">본인 확인</h2>
-        <p class="step-desc">한 사람이 한 번만 투표할 수 있도록 이름과 참여코드를 입력해 주세요. 입력값은 참여 여부를 확인하는 해시로만 저장되고, 어느 후보를 골랐는지와는 분리됩니다.</p>
+        <p class="step-desc">선거관리위원회에 <b>등록된 선거인</b>만 투표할 수 있습니다. 한 사람이 한 번만 투표할 수 있도록 이름과 번호를 입력해 주세요. 입력값은 참여 여부를 확인하는 해시로만 저장되고, 어느 후보를 골랐는지와는 분리됩니다.</p>
         <div class="card" style="margin-top:0">
           <div class="field">
             <label for="v-name">이름</label>
             <input class="input" id="v-name" name="name" autocomplete="off" autocapitalize="off"
-              placeholder="예: 김하늘" value="${esc(b.name)}">
+              placeholder="예: 김민수" value="${esc(b.name)}">
           </div>
           <div class="field">
-            <label for="v-code">참여코드</label>
+            <label for="v-code">번호</label>
             <input class="input code" id="v-code" name="code" inputmode="numeric" maxlength="12"
-              autocomplete="off" placeholder="생년월일 6자리" value="${esc(b.code)}">
-            <span class="hint">생년월일 6자리(예: 130315) 또는 선거관리위원회가 알려 준 참여코드</span>
+              autocomplete="off" placeholder="예: 1001" value="${esc(b.code)}">
+            <span class="hint">선거관리위원회에 등록한 번호(예: 1001)</span>
           </div>
+          ${b.error ? `<div class="err-box"><b>투표할 수 없습니다</b>${esc(b.error)}</div>` : ""}
         </div>
       </main>
       <div class="bottom-bar">
@@ -405,11 +470,35 @@
       </div>`;
     }
 
-    // step 2: 후보 선택
+    // step 2: 직책별 선택
     const picks = state.ballot.picks;
     const blocks = state.settings.positions.map((pos, i) => {
+      const mode = modeOf(pos);
       const cands = state.candidates.filter((c) => c.position === pos);
       const picked = picks[pos];
+      const cnt = picked
+        ? (picked.choice === "abstain" ? "기권" : "선택 완료")
+        : (mode === "yesno" ? "찬성 · 반대 · 기권" : "1명 선택");
+      const head = `<div class="pos-head"><span class="idx">${i + 1}</span><h3>${esc(pos)}</h3><span class="cnt">${cnt}</span></div>`;
+
+      if (mode === "yesno") {
+        const subject = cands[0] || null;
+        const seg = [["approve", "찬성"], ["reject", "반대"], ["abstain", "기권"]]
+          .map(([k, label]) => `<button class="seg-btn ${k} ${picked && picked.choice === k ? "chosen" : ""}"
+            data-a="pick" data-pos="${esc(pos)}" data-cid="${subject ? esc(subject.id) : ""}" data-choice="${k}"
+            aria-pressed="${picked && picked.choice === k ? "true" : "false"}">${label}</button>`).join("");
+        return `<div class="pos-block">${head}
+          <div class="yn-card">
+            <div class="yn-subject">
+              <span class="yn-tag">${subject ? "단독 후보" : "안건"}</span>
+              <span class="yn-name">${esc(subject ? subject.name : pos + " 선출")}</span>
+              ${subject && subject.bio ? `<span class="yn-bio">${esc(subject.bio)}</span>` : ""}
+            </div>
+            <div class="seg" role="group" aria-label="${esc(pos)} 찬성·반대·기권">${seg}</div>
+          </div>
+        </div>`;
+      }
+
       const opts = cands.map((c) => `<button class="opt ${picked && picked.candidate_id === c.id ? "chosen" : ""}"
           data-a="pick" data-pos="${esc(pos)}" data-cid="${esc(c.id)}" data-choice="candidate">
           <span class="dot">${ICON.check}</span>
@@ -421,18 +510,14 @@
           <span class="dot">${ICON.check}</span>
           <span class="txt"><span class="nm">기권</span><span class="bio">이 직책은 선택하지 않습니다</span></span>
         </button>`;
-      return `<div class="pos-block">
-        <div class="pos-head"><span class="idx">${i + 1}</span><h3>${esc(pos)}</h3>
-          <span class="cnt">${picked ? (picked.choice === "abstain" ? "기권" : "선택 완료") : "1명 선택"}</span></div>
-        ${cands.length ? opts : ""}${abstain}
-      </div>`;
+      return `<div class="pos-block">${head}${cands.length ? opts : ""}${abstain}</div>`;
     }).join("");
 
     return `${topbarBack("투표하기")}
     <main class="main tight">
       ${steps}
-      <h2 class="step-lead">직책별 후보 선택</h2>
-      <p class="step-desc">직책마다 1명을 선택하거나 기권할 수 있습니다. 제출 전에 다시 확인할 수 있습니다.</p>
+      <h2 class="step-lead">직책별 투표</h2>
+      <p class="step-desc">직책마다 <b>찬성 · 반대 · 기권</b>을 고르거나 후보 1명을 선택합니다. 제출 전에 다시 확인할 수 있습니다.</p>
       ${blocks}
     </main>
     <div class="bottom-bar">
@@ -446,13 +531,19 @@
     const s = state.settings;
     const rows = s.positions.map((pos) => {
       const p = b.picks[pos] || {};
-      let label = "기권";
-      if (p.choice === "candidate") {
+      let label = "선택 없음";
+      if (modeOf(pos) === "yesno") {
+        const subject = yesnoSubject(pos);
+        label = (subject ? subject.name + " · " : "") + (YESNO_LABEL[p.choice] || "선택 없음");
+      } else if (p.choice === "candidate") {
         const c = state.candidates.find((x) => x.id === p.candidate_id);
         label = c ? c.name : "선택 없음";
+      } else {
+        label = p.choice === "abstain" ? "기권" : "선택 없음";
       }
+      const muted = p.choice === "abstain";
       return `<div class="s-row"><span class="s-k">${esc(pos)}</span>
-        <span class="s-v ${p.choice === "abstain" ? "muted" : ""}">${esc(label)}</span></div>`;
+        <span class="s-v ${muted ? "muted" : ""}">${esc(label)}</span></div>`;
     }).join("");
 
     return `${topbarBack("투표 확인")}
@@ -484,7 +575,7 @@
         <div class="stamp">${ICON.clock}${esc(state.lastVote.at || nowStamp())}</div>
       </div>
       <div class="card" style="margin-top:26px">
-        <p class="card-sub">참여 여부는 첫 화면 오른쪽 위 <b>투표 완료 확인</b>에서 이름과 참여코드로 다시 볼 수 있습니다. 선택한 후보는 표시되지 않습니다.</p>
+        <p class="card-sub">참여 여부는 첫 화면 오른쪽 위 <b>투표 완료 확인</b>에서 이름과 번호로 다시 볼 수 있습니다. 선택한 후보는 표시되지 않습니다.</p>
       </div>
       <div style="margin-top:16px">
         <button class="btn btn-primary" data-a="go" data-view="home">첫 화면으로</button>
@@ -510,32 +601,41 @@
   /* ---------- 투표 완료 확인 ---------- */
   function renderCheck() {
     const c = state.check;
-    const result = c.done ? (c.found
-      ? `<div class="card" style="margin-top:16px;text-align:center">
+    let result = "";
+    if (c.done && !c.registered) {
+      result = `<div class="card" style="margin-top:16px;text-align:center">
+          <div class="done-badge warn" style="width:56px;height:56px;margin:2px auto 12px">${ICON.lock}</div>
+          <h3 class="card-title">등록된 선거인 명단에 없습니다</h3>
+          <p class="card-sub" style="margin-top:6px">이름과 번호를 다시 확인해 주세요. 선거관리위원회에 등록된 사람만 투표할 수 있습니다.</p>
+        </div>`;
+    } else if (c.done && c.found) {
+      result = `<div class="card" style="margin-top:16px;text-align:center">
           <div class="done-badge" style="width:56px;height:56px;margin:2px auto 12px">${ICON.check}</div>
           <h3 class="card-title">투표를 마친 기록이 있습니다</h3>
           <p class="card-sub" style="margin-top:6px"><b>${esc(c.name)}</b> 님은 아래 시각에 투표했습니다.</p>
           <div class="stamp" style="margin-top:14px">${ICON.clock}${esc(c.at || "-")}</div>
-        </div>`
-      : `<div class="card" style="margin-top:16px;text-align:center">
+        </div>`;
+    } else if (c.done) {
+      result = `<div class="card" style="margin-top:16px;text-align:center">
           <div class="done-badge info" style="width:56px;height:56px;margin:2px auto 12px">${ICON.user}</div>
-          <h3 class="card-title">참여 기록이 없습니다</h3>
-          <p class="card-sub" style="margin-top:6px">이름과 참여코드를 다시 확인해 주세요. 아직 투표하지 않았다면 첫 화면에서 투표할 수 있습니다.</p>
-        </div>`) : "";
+          <h3 class="card-title">아직 투표하지 않았습니다</h3>
+          <p class="card-sub" style="margin-top:6px"><b>${esc(c.name)}</b> 님은 선거인 명단에 등록되어 있고, 투표 기록은 아직 없습니다.</p>
+        </div>`;
+    }
 
     return `${topbarBack("투표 완료 확인")}
     <main class="main tight">
       <h2 class="step-lead">내 참여 기록 확인</h2>
-      <p class="step-desc">이름과 참여코드로 <b>참여 여부와 투표 완료 시각</b>만 확인합니다. 어느 후보를 선택했는지는 저장 위치가 달라 이 화면에서도, 관리자 화면에서도 볼 수 없습니다.</p>
+      <p class="step-desc">이름과 번호로 <b>명단 등록 여부와 투표 완료 시각</b>만 확인합니다. 어느 후보를 선택했는지는 저장 위치가 달라 이 화면에서도, 관리자 화면에서도 볼 수 없습니다.</p>
       <div class="card" style="margin-top:0">
         <div class="field">
           <label for="c-name">이름</label>
-          <input class="input" id="c-name" autocomplete="off" placeholder="예: 김하늘" value="${esc(c.done ? c.name : "")}">
+          <input class="input" id="c-name" autocomplete="off" placeholder="예: 김민수" value="${esc(c.done ? c.name : "")}">
         </div>
         <div class="field">
-          <label for="c-code">참여코드</label>
+          <label for="c-code">번호</label>
           <input class="input code" id="c-code" inputmode="numeric" maxlength="12" autocomplete="off"
-            placeholder="생년월일 6자리" value="${esc(c.done ? c.code : "")}">
+            placeholder="예: 1001" value="${esc(c.done ? c.code : "")}">
         </div>
         <div style="margin-top:18px">
           <button class="btn btn-primary" data-a="check-lookup">${state.busy ? "확인 중…" : "확인하기"}</button>
@@ -570,12 +670,14 @@
     const st = STATUS[s.status];
     const tabs = [
       ["settings", "선거 설정"],
-      ["candidates", "후보 관리"],
+      ["voters", "유권자 명단"],
+      ["candidates", "후보·방식"],
       ["results", "개표 결과"],
       ["data", "데이터"]
     ];
     let body = "";
     if (state.admin.tab === "settings") body = adminSettings();
+    else if (state.admin.tab === "voters") body = adminVoters();
     else if (state.admin.tab === "candidates") body = adminCandidates();
     else if (state.admin.tab === "results") body = adminResults();
     else body = adminData();
@@ -647,17 +749,68 @@
     </section>`;
   }
 
+  function adminVoters() {
+    const roster = state.roster || [];
+    const r = state.admin.results;
+    const voted = r ? r.voters : 0;
+    const rate = roster.length ? Math.round((voted / roster.length) * 100) : 0;
+    return `<section class="card" style="margin-top:0">
+      <div class="stat-grid">
+        <div class="stat"><div class="num">${roster.length}</div><div class="lab">등록 유권자</div></div>
+        <div class="stat"><div class="num">${voted}</div><div class="lab">투표 참여</div></div>
+      </div>
+      <div class="turnout">
+        <div class="turnout-head"><span>투표율</span><b>${rate}%</b></div>
+        <div class="bar"><i class="approve" style="width:${rate}%"></i></div>
+        <p class="card-sub" style="margin-top:9px">등록된 유권자 ${roster.length}명 중 ${voted}명이 투표했습니다.</p>
+      </div>
+
+      <h3 class="card-title" style="margin-top:24px">개별 등록</h3>
+      <p class="card-sub">이름과 번호를 넣으면 그 사람만 투표할 수 있습니다.</p>
+      <div class="voter-add">
+        <input class="input" id="nv-name" autocomplete="off" placeholder="이름" aria-label="이름">
+        <input class="input code" id="nv-code" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="번호" aria-label="번호">
+        <button class="btn btn-primary" data-a="voter-add">명단에 등록</button>
+      </div>
+
+      <h3 class="card-title" style="margin-top:26px">여러 명 한 번에 등록</h3>
+      <p class="card-sub">한 줄에 한 명씩 <b>이름, 번호</b> 또는 <b>이름 번호</b>로 입력하세요.</p>
+      <textarea class="input textarea" id="nv-bulk" rows="6" placeholder="김민수, 1001&#10;이서연, 1002"></textarea>
+      <button class="btn btn-ghost" style="margin-top:10px" data-a="voter-bulk">일괄 등록</button>
+
+      <h3 class="card-title" style="margin-top:26px">등록 명단 <span style="font-size:12.5px;color:var(--muted);font-weight:700">${roster.length}명</span></h3>
+      ${roster.length
+        ? roster.map((v) => `<div class="voter-row">
+            <span class="vn">${esc(v.name)}</span>
+            <button class="mini-del" data-a="voter-del" data-id="${esc(v.id)}" aria-label="${esc(v.name)} 삭제">${ICON.trash}</button>
+          </div>`).join("")
+        : `<p class="card-sub" style="margin-top:10px;color:var(--danger)">등록된 유권자가 없습니다. 명단을 등록해야 누구도 투표할 수 없습니다.</p>`}
+      <p class="admin-tip">명단에는 이름과 해시만 저장하고 번호 원문은 저장하지 않습니다. 같은 사람을 번호만 바꿔 다시 등록하면 별개 유권자로 들어가니 주의하세요.</p>
+    </section>`;
+  }
+
   function adminCandidates() {
     const s = state.settings;
     return `<section class="card" style="margin-top:0">
       <div class="admin-head">
-        <div><h3 class="card-title">후보자 관리</h3>
-        <p class="card-sub">직책별 후보를 추가·수정·삭제합니다.</p></div>
+        <div><h3 class="card-title">후보 · 투표 방식 관리</h3>
+        <p class="card-sub">직책마다 투표 방식을 바꾸고 후보 이름·소개를 바로 수정합니다.</p></div>
       </div>
       ${s.positions.map((pos) => {
         const cands = state.candidates.filter((c) => c.position === pos);
-        return `<div class="pos-block" style="margin-top:20px">
+        const mode = modeOf(pos);
+        const subject = cands[0] || null;
+        return `<div class="pos-block" style="margin-top:22px">
           <div class="pos-head"><h3>${esc(pos)}</h3><span class="cnt">${cands.length}명</span></div>
+          <div class="mode-row">
+            <button class="mode-opt ${mode === "yesno" ? "on" : ""}" data-a="mode-set" data-pos="${esc(pos)}" data-mode="yesno">찬성 · 반대 · 기권</button>
+            <button class="mode-opt ${mode === "choice" ? "on" : ""}" data-a="mode-set" data-pos="${esc(pos)}" data-mode="choice">후보 중 1명</button>
+          </div>
+          <p class="mode-note">${mode === "yesno"
+            ? (subject
+              ? `<b>${esc(subject.name)}</b> 후보에 대해 찬성·반대·기권을 받습니다.`
+              : "후보를 추가하면 그 후보에 대해 찬성·반대·기권을 받습니다.")
+            : "후보 중 1명을 고르거나 기권합니다."}</p>
           ${cands.map((c) => `<div class="cand-row">
             <div class="inputs">
               <input class="input" data-cand-name="${esc(c.id)}" value="${esc(c.name)}" aria-label="${esc(pos)} 후보 이름">
@@ -675,9 +828,9 @@
         <button class="btn btn-ghost" data-a="cand-save">이름·소개 저장</button>
       </div>
       <div style="margin-top:10px">
-        <button class="btn btn-ghost" data-a="sample-reset">샘플 후보 2명씩으로 초기화</button>
+        <button class="btn btn-ghost" data-a="sample-reset">샘플 후보 1명씩으로 초기화</button>
       </div>
-      <p class="admin-tip">샘플 초기화는 지금 후보를 모두 지우고 직책별 예시 후보 2명을 다시 넣습니다. 실제 선거 전에 실제 후보로 바꿔 주세요.</p>
+      <p class="admin-tip">‘찬성 · 반대 · 기권’ 방식에서는 그 직책의 첫 번째 후보가 찬반 대상이 됩니다. 후보를 여러 명 두려면 ‘후보 중 1명’으로 바꾸세요. 샘플 초기화는 지금 후보를 모두 지우고 직책별 예시 후보 1명과 찬성·반대·기권 방식으로 되돌립니다.</p>
     </section>`;
   }
 
@@ -689,18 +842,7 @@
         <div class="stat"><div class="num">${r.voters}</div><div class="lab">총 투표자</div></div>
         <div class="stat"><div class="num">${r.ballotCount}</div><div class="lab">저장된 선택 수</div></div>
       </div>
-      ${state.settings.positions.map((pos) => {
-        const lines = resultLines(pos, r.counts[pos] || {});
-        const total = lines.reduce((a, x) => a + x.count, 0);
-        return `<div class="result-set">
-          <div class="result-name">${esc(pos)} <span>${total}표</span></div>
-          ${lines.length ? lines.map((l, i) => `<div class="bar-row">
-            <span class="nm">${esc(l.name)}</span>
-            <span class="ct">${l.count}표 · ${total ? Math.round(l.count / total * 100) : 0}%</span>
-            <div class="bar"><i class="${i % 2 ? "alt" : ""}" style="width:${total ? Math.round(l.count / total * 100) : 0}%"></i></div>
-          </div>`).join("") : `<p class="card-sub">후보가 없습니다.</p>`}
-        </div>`;
-      }).join("")}
+      ${state.settings.positions.map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
       <div style="margin-top:20px">
         <button class="btn btn-ghost" data-a="results-reload">새로고침</button>
       </div>
@@ -720,9 +862,11 @@
     </section>
     <section class="card">
       <h3 class="card-title">저장 구조</h3>
-      <p class="card-sub">· <b>vote_participants</b> — 참여자 해시(이름+코드), 투표 시각만 저장<br>
-        · <b>vote_ballots</b> — 직책과 후보 ID만 저장, 투표자 정보 없음<br>
-        · 두 표를 잇는 값이 없어 ‘누가 누구를 뽑았는지’는 만들 수 없습니다.</p>
+      <p class="card-sub">· <b>vote_allowed_voters</b> — 관리자가 등록한 선거인 명단(이름 + 해시), 이 명단에 있어야 투표 가능<br>
+        · <b>vote_settings.position_modes</b> — 직책별 투표 방식(yesno: 찬성·반대·기권 / choice: 후보 중 1명)<br>
+        · <b>vote_participants</b> — 참여자 해시(이름+번호), 투표 시각만 저장<br>
+        · <b>vote_ballots</b> — 직책·후보 ID·선택(approve / reject / abstain / candidate)만 저장, 투표자 정보·시각 없음<br>
+        · 두 표를 잇는 값이 없어 ‘누가 무엇을 선택했는지’는 만들 수 없습니다.</p>
       <p class="admin-tip">현재 상태: ${STATUS[s.status].label} · 결과 ${s.results_public ? "공개" : "비공개"}</p>
     </section>`;
   }
@@ -734,12 +878,26 @@
     const name = ($("#v-name") || {}).value || "";
     const code = ($("#v-code") || {}).value || "";
     if (!String(name).trim()) { toast("이름을 입력해 주세요."); return; }
-    if (!String(code).trim()) { toast("참여코드를 입력해 주세요."); return; }
+    if (!String(code).trim()) { toast("번호를 입력해 주세요."); return; }
+    if (!state.ballot.error) state.ballot.error = "";
     const h = await voterHash(name, code);
-    const { data, error } = await sb.from("vote_participants").select("voted_at").eq("voter_hash", h).maybeSingle();
-    if (error) { toast("확인 중 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요."); return; }
-    if (data) {
-      state.already.at = fmtKST(data.voted_at);
+    const [allow, seen] = await Promise.all([
+      sb.from("vote_allowed_voters").select("id").eq("voter_hash", h).maybeSingle(),
+      sb.from("vote_participants").select("voted_at").eq("voter_hash", h).maybeSingle()
+    ]);
+    if (allow.error || seen.error) {
+      toast("확인 중 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.");
+      return;
+    }
+    if (!allow.data) {
+      state.ballot.error = "등록된 선거인 명단에 없습니다. 이름과 번호를 다시 확인해 주세요.";
+      state.ballot.name = String(name).trim();
+      state.ballot.code = String(code).trim();
+      render();
+      return;
+    }
+    if (seen.data) {
+      state.already.at = fmtKST(seen.data.voted_at);
       state.view = "already";
       render();
       window.scrollTo(0, 0);
@@ -747,6 +905,7 @@
     }
     state.ballot.name = String(name).trim();
     state.ballot.code = String(code).trim();
+    state.ballot.error = "";
     state.ballot.step = 2;
     render();
     window.scrollTo(0, 0);
@@ -769,7 +928,7 @@
       const p = state.ballot.picks[pos] || {};
       return p.choice === "abstain"
         ? { position: pos, candidate_id: null, choice: "abstain" }
-        : { position: pos, candidate_id: p.candidate_id, choice: "candidate" };
+        : { position: pos, candidate_id: p.candidate_id || null, choice: p.choice || "candidate" };
     });
     let hash;
     try {
@@ -806,6 +965,13 @@
         return;
       }
 
+      if (result === "invalid") {
+        state.busy = false;
+        render();
+        toast("제출 내용을 확인하지 못했습니다. 다시 시도해 주세요.");
+        return;
+      }
+
       if (result === "already") {
         const p = await sb.from("vote_participants").select("voted_at").eq("voter_hash", hash).maybeSingle();
         state.already.at = p.data ? fmtKST(p.data.voted_at) : null;
@@ -833,17 +999,24 @@
   async function checkLookup() {
     const name = ($("#c-name") || {}).value || "";
     const code = ($("#c-code") || {}).value || "";
-    if (!String(name).trim() || !String(code).trim()) { toast("이름과 참여코드를 모두 입력해 주세요."); return; }
+    if (!String(name).trim() || !String(code).trim()) { toast("이름과 번호를 모두 입력해 주세요."); return; }
     state.busy = true;
     render();
     try {
       const h = await voterHash(name, code);
-      const { data, error } = await sb.from("vote_participants").select("voted_at").eq("voter_hash", h).maybeSingle();
+      const [allow, seen] = await Promise.all([
+        sb.from("vote_allowed_voters").select("id").eq("voter_hash", h).maybeSingle(),
+        sb.from("vote_participants").select("voted_at").eq("voter_hash", h).maybeSingle()
+      ]);
       state.busy = false;
-      if (error) { render(); toast("확인 중 문제가 생겼습니다."); return; }
+      if (allow.error || seen.error) { render(); toast("확인 중 문제가 생겼습니다."); return; }
       state.check = {
-        done: true, found: !!data, at: data ? fmtKST(data.voted_at) : null,
-        name: String(name).trim(), code: String(code).trim()
+        done: true,
+        registered: !!allow.data,
+        found: !!seen.data,
+        at: seen.data ? fmtKST(seen.data.voted_at) : null,
+        name: String(name).trim(),
+        code: String(code).trim()
       };
       render();
     } catch (e) {
@@ -861,7 +1034,7 @@
     state.admin.authed = true;
     state.admin.tab = "settings";
     state.view = "admin";
-    await refreshResults();
+    await Promise.all([refreshResults(), loadRoster().catch(() => {})]);
     render();
     subscribeRealtime();
   }
@@ -948,6 +1121,73 @@
     toast("PIN을 바꿨습니다.");
   }
 
+  /* ---------- 유권자 명단 ---------- */
+  async function addVoterRow(name, code) {
+    const n = String(name || "").trim();
+    const c = String(code || "").replace(/\s+/g, "").trim();
+    if (!n || !c) return "empty";
+    const h = await voterHash(n, c);
+    const { error } = await sb.from("vote_allowed_voters").insert({ name: n, voter_hash: h });
+    if (!error) return "ok";
+    if (error.code === "23505") return "dup";
+    return "error";
+  }
+
+  async function voterAddOne() {
+    const name = ($("#nv-name") || {}).value || "";
+    const code = ($("#nv-code") || {}).value || "";
+    if (!String(name).trim() || !String(code).trim()) { toast("이름과 번호를 모두 입력해 주세요."); return; }
+    const res = await addVoterRow(name, code);
+    if (res === "dup") { toast("이미 등록된 유권자입니다."); return; }
+    if (res !== "ok") { toast("등록하지 못했습니다."); return; }
+    await loadRoster();
+    render();
+    toast(`${String(name).trim()} 님을 명단에 등록했습니다.`);
+  }
+
+  function parseVoterLines(text) {
+    return String(text || "").split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const parts = line.split(/[,\t]|\s+/).filter(Boolean);
+        if (parts.length < 2) return null;
+        const code = parts.pop();
+        const name = parts.join(" ");
+        if (!name || !code) return null;
+        return { name: name, code: code };
+      })
+      .filter(Boolean);
+  }
+
+  async function voterBulkAdd() {
+    const rows = parseVoterLines(($("#nv-bulk") || {}).value || "");
+    if (!rows.length) { toast("‘이름, 번호’ 형태로 한 줄에 한 명씩 입력해 주세요."); return; }
+    let ok = 0, dup = 0, failed = 0;
+    for (const row of rows) {
+      const res = await addVoterRow(row.name, row.code);
+      if (res === "ok") ok++;
+      else if (res === "dup") dup++;
+      else failed++;
+    }
+    await loadRoster();
+    render();
+    const bits = [`${ok}명 등록`];
+    if (dup) bits.push(`${dup}명 이미 등록됨`);
+    if (failed) bits.push(`${failed}명 실패`);
+    toast(bits.join(" · "));
+  }
+
+  async function deleteVoter(id) {
+    const v = (state.roster || []).find((x) => x.id === id);
+    if (!window.confirm(`${v ? v.name + " 님을" : "이 유권자를"} 명단에서 지울까요? 지우면 그 이름·번호로는 투표할 수 없습니다.`)) return;
+    const { error } = await sb.from("vote_allowed_voters").delete().eq("id", id);
+    if (error) { toast("삭제하지 못했습니다."); return; }
+    await loadRoster();
+    render();
+    toast("명단에서 지웠습니다.");
+  }
+
   async function addCandidate(pos) {
     const input = document.querySelector(`[data-add-name="${cssEsc(pos)}"]`);
     const name = input ? input.value.trim() : "";
@@ -993,28 +1233,43 @@
     toast("삭제했습니다.");
   }
 
+  async function setPositionMode(pos, mode) {
+    if (!pos || (mode !== "yesno" && mode !== "choice")) return;
+    if (modeOf(pos) === mode) return;
+    const next = Object.assign({}, state.settings.position_modes);
+    next[pos] = mode;
+    const { data, error } = await sb.from("vote_settings")
+      .update({ position_modes: next, updated_at: new Date().toISOString() })
+      .eq("id", "current").select("*").maybeSingle();
+    if (error || !data) { toast("투표 방식을 바꾸지 못했습니다."); return; }
+    state.settings = normalizeSettings(data);
+    render();
+    toast(`${pos}: ${MODE_LABEL[mode]} 방식으로 바꿨습니다.`);
+  }
+
   const SAMPLES = [
     ["회장", "김하늘", "6학년 · 자치회 활동 2년", 1],
-    ["회장", "이서준", "6학년 · 생활부 위원", 2],
     ["부회장", "박지우", "5학년 · 봉사부 위원", 1],
-    ["부회장", "최민서", "6학년 · 체육부 위원", 2],
     ["서기", "정예린", "5학년 · 편집부 위원", 1],
-    ["서기", "한도윤", "6학년 · 방송부 위원", 2],
-    ["회계", "오수아", "5학년 · 총무부 위원", 1],
-    ["회계", "윤재원", "6학년 · 학습부 위원", 2]
+    ["회계", "오수아", "5학년 · 총무부 위원", 1]
   ];
 
   async function resetSamples() {
-    if (!window.confirm("후보를 모두 지우고 샘플 후보 2명씩으로 다시 채울까요?")) return;
+    if (!window.confirm("후보를 모두 지우고 직책별 샘플 후보 1명씩, 투표 방식은 ‘찬성 · 반대 · 기권’으로 되돌릴까요?")) return;
     const del = await sb.from("vote_candidates").delete().neq("id", "00000000-0000-0000-0000-000000000000");
     if (del.error) { toast("초기화하지 못했습니다."); return; }
     const ins = await sb.from("vote_candidates").insert(
       SAMPLES.map((s) => ({ position: s[0], name: s[1], bio: s[2], sort_order: s[3], is_sample: true }))
     );
     if (ins.error) { toast("샘플을 넣지 못했습니다."); return; }
+    const modes = {};
+    state.settings.positions.forEach((p) => { modes[p] = "yesno"; });
+    await sb.from("vote_settings")
+      .update({ position_modes: modes, updated_at: new Date().toISOString() }).eq("id", "current");
+    await loadSettings();
     await loadCandidates();
     render();
-    toast("샘플 후보로 초기화했습니다.");
+    toast("샘플 후보 1명씩으로 초기화했습니다.");
   }
 
   async function clearVotes() {
@@ -1080,6 +1335,9 @@
         state.admin.tab = el.getAttribute("data-tab");
         render();
         if (state.admin.tab === "results") { refreshResults().then(render); }
+        if (state.admin.tab === "voters") {
+          Promise.all([refreshResults(), loadRoster().catch(() => {})]).then(render);
+        }
         break;
       case "admin-save": adminSave(); break;
       case "toggle-results": toggleResults(); break;
@@ -1087,6 +1345,10 @@
       case "cand-add": addCandidate(el.getAttribute("data-pos")); break;
       case "cand-save": saveCandidates(); break;
       case "cand-del": deleteCandidate(el.getAttribute("data-id")); break;
+      case "mode-set": setPositionMode(el.getAttribute("data-pos"), el.getAttribute("data-mode")); break;
+      case "voter-add": voterAddOne(); break;
+      case "voter-bulk": voterBulkAdd(); break;
+      case "voter-del": deleteVoter(el.getAttribute("data-id")); break;
       case "sample-reset": resetSamples(); break;
       case "votes-clear": clearVotes(); break;
       case "results-reload": el.textContent = "불러오는 중…"; refreshResults().then(render); break;
