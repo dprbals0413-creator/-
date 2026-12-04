@@ -137,7 +137,11 @@
     user: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 19.4c1.3-3.4 4-5 7.2-5s5.9 1.6 7.2 5"/></svg>`,
     shield: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 3.4l7 2.6v5.6c0 4.4-2.9 7.6-7 9-4.1-1.4-7-4.6-7-9V6z"/><path d="M9.2 12.1l2 2 3.6-4"/></svg>`
+      <path d="M12 3.4l7 2.6v5.6c0 4.4-2.9 7.6-7 9-4.1-1.4-7-4.6-7-9V6z"/><path d="M9.2 12.1l2 2 3.6-4"/></svg>`,
+    link: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13.5 5.5H18v4.5M18 5.5l-7 7"/><path d="M10 6H6.5a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>`,
+    print: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 9V4.5h10V9"/><rect x="4" y="9" width="16" height="7" rx="1.8"/><path d="M7 16h10v4H7z"/></svg>`
   };
 
   function statusIcon(key) {
@@ -310,8 +314,10 @@
       case "already": app.innerHTML = renderAlready(); break;
       case "admin": app.innerHTML = renderAdmin(); break;
       case "adminPin": app.innerHTML = renderAdminPin(); break;
+      case "notice": app.innerHTML = renderNotice(); fitNotice(); break;
       default: app.innerHTML = renderHome();
     }
+    if (state.view === "notice") requestAnimationFrame(fitNotice);
   }
 
   function topbarHome() {
@@ -544,10 +550,25 @@
       : "복사하지 못했습니다. CSV로 내려받아 주세요.");
   }
 
+  function sheetUrl() {
+    return String(CFG.RESULT_SHEET_URL || "").trim();
+  }
+
   function exportButtons() {
+    const url = sheetUrl();
     return `<div class="export-row">
       <button class="btn btn-ghost" data-a="export-csv">구글 시트용 CSV 내려받기 (.csv)</button>
       <button class="btn btn-ghost" data-a="export-copy">표 복사 (구글 시트 붙여넣기)</button>
+      ${url ? `<a class="btn btn-ghost btn-sheet" href="${esc(url)}" target="_blank" rel="noopener">구글 시트 열기 ${ICON.link}</a>` : ""}
+    </div>`;
+  }
+
+  function sheetNote() {
+    if (!sheetUrl()) return "";
+    return `<div class="sheet-note">
+      <div class="sheet-note-head">${ICON.link}<b>구글 시트에 자동 저장</b></div>
+      <p>투표 종료 후 피클에게 <b>“개표 결과 구글 시트에 저장해줘”</b>라고 말씀하시면 실시간 개표 결과를 이 시트에 자동으로 채워 드립니다.</p>
+      <p class="sheet-note-sub">시트: 2027년 성애원 아동 자치회 임원 선거 개표결과 (<b>요약</b> · <b>개표결과</b> 탭)</p>
     </div>`;
   }
 
@@ -563,6 +584,138 @@
         <div class="bar"><i class="${l.tone}" style="width:${pct(l.count)}%"></i></div>
       </div>`).join("")}
     </div>`;
+  }
+
+  /* ---------- 선출 결과 공고지 (A4) ---------- */
+  function noticeTitle() {
+    const s = state.settings;
+    let t = String(s.election_title || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+    t = t.replace(/\s*안내\s*$/, "").replace(/\s*개표\s*(결과)?\s*$/, "").replace(/\s*선거\s*$/, "");
+    if (!t) t = "자치회 임원";
+    return t + " 선출 결과 공고";
+  }
+
+  /** 직책별 표의 판정 문구 */
+  function noticeVerdict(pos, rr) {
+    const of = (tone) => {
+      const l = rr.lines.filter((x) => x.tone === tone)[0];
+      return l ? l.count : 0;
+    };
+    if (modeOf(pos) === "yesno") {
+      const approve = of("approve");
+      const reject = of("reject");
+      const valid = approve + reject;
+      if (!valid) return "투표 없음";
+      return approve > valid / 2 ? "찬성 과반<br><b>가결 · 선출</b>" : "과반 미달<br><b>부결</b>";
+    }
+    const cands = rr.lines.filter((l) => l.tone.indexOf("candidate") === 0);
+    if (!cands.length || !cands[0].count) return "득표 없음";
+    if (cands.length > 1 && cands[0].count === cands[1].count) return "최다득표 동률<br><b>재투표</b>";
+    return `최다득표<br><b>당선</b>`;
+  }
+
+  function noticeTableBody() {
+    const r = state.admin.results || { counts: {}, voters: 0 };
+    const positions = activePositions();
+    if (!positions.length) return `<tr><td class="nt-empty" colspan="5">이번 선거에 포함된 직책이 없습니다.</td></tr>`;
+    return positions.map((pos) => {
+      const rr = resultLinesFor(pos, (r.counts || {})[pos] || {});
+      const pct = (n) => (rr.total ? fmtPct((n / rr.total) * 100) : "-");
+      const span = rr.lines.length;
+      return rr.lines.map((l, i) => `<tr${i === 0 ? " class=\"nt-first\"" : ""}>
+        ${i === 0 ? `<td class="nt-pos" rowspan="${span}">${esc(pos)}${rr.subject ? `<span class="nt-sub">${esc(rr.subject.name)}</span>` : ""}</td>` : ""}
+        <td class="nt-kind">${esc(l.name)}</td>
+        <td class="nt-num">${l.count}</td>
+        <td class="nt-num">${pct(l.count)}</td>
+        ${i === 0 ? `<td class="nt-judge" rowspan="${span}">${noticeVerdict(pos, rr)}</td>` : ""}
+      </tr>`).join("");
+    }).join("");
+  }
+
+  function renderNotice() {
+    const s = state.settings;
+    const r = state.admin.results;
+    const roster = state.roster || [];
+    const voters = r ? r.voters : 0;
+    const rate = roster.length ? (voters / roster.length) * 100 : 0;
+    const today = fmtKST(new Date().toISOString(), false);
+    const title = noticeTitle();
+    return `<header class="topbar with-back nt-topbar">
+      <button class="icon-btn" data-a="notice-close" aria-label="뒤로">${ICON.back}</button>
+      <div class="bar-title">선출 결과 공고지</div>
+    </header>
+    <main class="main notice-wrap">
+      <div class="notice-toolbar">
+        <button class="btn btn-primary" data-a="notice-print">${ICON.print}인쇄 · PDF로 저장 (A4 1장)</button>
+        <button class="btn btn-ghost" data-a="notice-close">개표 결과로 돌아가기</button>
+        <p>아래 공고지 본문만 A4 한 장으로 인쇄됩니다. 인쇄 창에서 대상을 ‘PDF로 저장’으로 고르면 파일로도 받을 수 있습니다.</p>
+      </div>
+      <div class="notice-frame">
+        <article class="notice" id="vote-notice">
+          <div class="nt-head">
+            <p class="nt-org">${esc(s.committee_label)}</p>
+            <p class="nt-doc">문서번호 제 2027-01호</p>
+          </div>
+          <h1 class="nt-title">${esc(title)}</h1>
+          <div class="nt-rule"></div>
+          <p class="nt-lead">위 선거의 투표와 개표를 마치고, 아래와 같이 선출 결과를 공고합니다.</p>
+          <table class="nt-summary">
+            <colgroup><col style="width:24mm"><col><col style="width:24mm"><col></colgroup>
+            <tbody>
+              <tr>
+                <th>위 원 회</th><td colspan="3">${esc(s.committee_label)}</td>
+              </tr>
+              <tr>
+                <th>투표 기간</th><td colspan="3">${esc(fmtKST(s.start_at))} ~ ${esc(fmtKST(s.end_at))}</td>
+              </tr>
+              <tr>
+                <th>총 선거인</th><td>${roster.length}명</td>
+                <th>총 투표자</th><td>${voters}명</td>
+              </tr>
+              <tr>
+                <th>투 표 율</th><td colspan="3"><b>${fmtPct(rate)}</b> <span class="nt-small">(총 선거인 ${roster.length}명 중 ${voters}명 참여)</span></td>
+              </tr>
+            </tbody>
+          </table>
+          <h2 class="nt-sec">직책별 선출 결과</h2>
+          <table class="nt-result">
+            <thead><tr><th>직책</th><th>구분</th><th>득표수</th><th>득표율</th><th>선출 여부</th></tr></thead>
+            <tbody>${noticeTableBody()}</tbody>
+          </table>
+          <p class="nt-note">※ 득표율은 해당 직책의 투표 수(찬성 · 반대 · 기권 포함) 대비 비율입니다. 찬성 · 반대 투표는 유효투표(찬성 + 반대)의 과반 찬성으로 가결됩니다.<br>
+          ※ 무기명 분리 저장 원칙에 따라 개별 선거인이 누구를 선택했는지는 이 공고에 포함하지 않습니다.</p>
+          <div class="nt-foot">
+            <p class="nt-date">${today}</p>
+            <div class="nt-sign">
+              <p class="nt-sign-org">${esc(s.committee_label)}</p>
+              <p class="nt-sign-line">위원장 <span class="nt-blank"></span> <span class="nt-in">(인)</span></p>
+              <div class="nt-seal">직인</div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </main>`;
+  }
+
+  /** 화면 폭에 맞춰 A4 공고지를 축소해 보여 준다 (인쇄에는 영향 없음) */
+  function fitNotice() {
+    const frame = document.querySelector(".notice-frame");
+    if (!frame) return;
+    const paper = frame.querySelector(".notice");
+    if (!paper) return;
+    paper.style.transform = "";
+    frame.style.height = "";
+    // 결과가 많아 A4 한 장(297mm = 1122.5px)을 넘기면 글자를 한 단계 줄여 한 장에 맞춘다
+    paper.classList.remove("notice-tight");
+    const A4_H = (297 / 25.4) * 96;
+    if (paper.scrollHeight > A4_H + 1) paper.classList.add("notice-tight");
+    const avail = frame.clientWidth;
+    const width = paper.offsetWidth || 794;
+    if (avail && width > avail + 1) {
+      const scale = avail / width;
+      paper.style.transform = `scale(${scale})`;
+      frame.style.height = `${Math.ceil(paper.offsetHeight * scale)}px`;
+    }
   }
 
   /* ---------- 투표 ---------- */
@@ -984,10 +1137,15 @@
         <div class="stat"><div class="num">${r.voters}</div><div class="lab">총 투표자</div></div>
         <div class="stat"><div class="num">${r.ballotCount}</div><div class="lab">저장된 선택 수</div></div>
       </div>
+      <div class="notice-cta">
+        <button class="btn btn-primary" data-a="notice-open">${ICON.print}선출 결과 공고지 출력 (인쇄·PDF)</button>
+        <p class="card-sub" style="margin-top:8px">공고 일자와 개표 결과가 들어간 A4 공고지가 열립니다. 인쇄 창에서 ‘PDF로 저장’을 고르면 파일로도 받을 수 있습니다.</p>
+      </div>
       <div class="result-grid">
       ${activePositions().map((pos) => renderResultSet(pos, r.counts[pos] || {})).join("")}
       </div>
       ${exportButtons()}
+      ${sheetNote()}
       <div style="margin-top:8px">
         <button class="btn btn-ghost" data-a="results-reload">새로고침</button>
       </div>
@@ -1001,7 +1159,11 @@
       <h3 class="card-title">구글 시트로 저장</h3>
       <p class="card-sub">개표 결과와 투표율을 표로 내보냅니다. 개별 투표자가 무엇을 선택했는지는 포함되지 않습니다.</p>
       ${exportButtons()}
+      ${sheetNote()}
       <p class="admin-tip">· CSV는 UTF-8(BOM)이라 구글 시트·엑셀에서 바로 열립니다. 드라이브에 올린 뒤 ‘연결된 시트로 열기’하면 됩니다.<br>· 표 복사는 TSV로 클립보드에 담깁니다. 구글 시트에서 빈 셀을 고르고 Ctrl+V 하면 열이 나뉩니다.</p>
+      <div class="notice-cta" style="margin-top:4px">
+        <button class="btn btn-ghost" data-a="notice-open">${ICON.print}선출 결과 공고지 출력 (인쇄·PDF)</button>
+      </div>
     </section>
     <section class="card">
       <h3 class="card-title">테스트 투표 데이터 초기화</h3>
@@ -1457,6 +1619,18 @@
     return String(v).replace(/["\\]/g, "\\$&");
   }
 
+  /* ---------- 공고지 미리보기 ---------- */
+  async function openNotice() {
+    state.view = "notice";
+    render();
+    window.scrollTo(0, 0);
+    await Promise.all([
+      refreshResults(),
+      state.rosterLoaded ? Promise.resolve() : loadRoster().catch(() => {})
+    ]);
+    if (state.view === "notice") render();
+  }
+
   /* ---------------------------------------------------------
      이벤트
      --------------------------------------------------------- */
@@ -1525,9 +1699,21 @@
       case "results-reload": el.textContent = "불러오는 중…"; refreshResults().then(render); break;
       case "export-csv": exportCSV(); break;
       case "export-copy": copyTSV(); break;
+      case "notice-open": openNotice(); break;
+      case "notice-close":
+        state.view = "admin";
+        state.admin.tab = "results";
+        render();
+        window.scrollTo(0, 0);
+        break;
+      case "notice-print": window.print(); break;
       case "reload": state.loading = true; render(); bootstrap(); break;
       default: break;
     }
+  });
+
+  window.addEventListener("resize", () => {
+    if (state.view === "notice") fitNotice();
   });
 
   document.addEventListener("keydown", (e) => {

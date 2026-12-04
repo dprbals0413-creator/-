@@ -10,5 +10,9 @@
 window.VOTE_CONFIG = {
   SUPABASE_URL: "https://cscpxqyvtdypttyrlfrz.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_u7v0ZJnps83muvhT73sfew_En8o6PDY",
-  DEFAULT_POSITIONS: ["회장", "부회장", "서기", "회계"]
+  DEFAULT_POSITIONS: ["회장", "부회장", "서기", "회계"],
+
+  /* 개표 결과 구글 시트 (관리자 → 개표 결과 · 데이터 탭의 ‘구글 시트 열기’) */
+  RESULT_SHEET_ID: "1JovFr7Vh-Ys2Q_-OPfZ-JisIPnv4EBa1kdjUrJDwpSI",
+  RESULT_SHEET_URL: "https://docs.google.com/spreadsheets/d/1JovFr7Vh-Ys2Q_-OPfZ-JisIPnv4EBa1kdjUrJDwpSI/edit"
 };
