@@ -324,6 +324,7 @@ a { color: inherit; }
 .bar i.approve { background: #12805C; }
 .bar i.reject { background: #BD5A50; }
 .bar i.abstain { background: #B9C4D4; }
+.bar i.cand { background: #C9B37E; }
 .bar-row {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -337,6 +338,7 @@ a { color: inherit; }
 .bar-row .nm.approve { color: #0E6B4F; }
 .bar-row .nm.reject { color: #A63D34; }
 .bar-row .nm.abstain { color: var(--muted); }
+.bar-row .nm.cand { color: #8A7333; }
 .bar-row .ct { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
 .bar-row .bar { grid-column: 1 / -1; }
 

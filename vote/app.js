@@ -230,12 +230,13 @@
     const counts = {};
     (b.data || []).forEach((row) => {
       const c = counts[row.position] ||
-        (counts[row.position] = { approve: 0, reject: 0, abstain: 0, cand: {} });
+        (counts[row.position] = { approve: 0, reject: 0, abstain: 0, cand: {}, candTotal: 0 });
       if (row.choice === "approve") c.approve++;
       else if (row.choice === "reject") c.reject++;
       else if (row.choice === "candidate") {
         const key = row.candidate_id || "__none";
         c.cand[key] = (c.cand[key] || 0) + 1;
+        c.candTotal++;
       } else c.abstain++;
     });
     return { ballotCount: (b.data || []).length, voters: p.count || 0, counts };
@@ -406,6 +407,8 @@
         { name: "반대", count: c.reject || 0, tone: "reject" },
         { name: "기권", count: c.abstain || 0, tone: "abstain" }
       ];
+      // 방식이 바뀌기 전에 들어온 후보 선택 표(있을 때만) — 합계가 맞도록 따로 표시
+      if (c.candTotal) lines.push({ name: "후보 선택(이전 방식)", count: c.candTotal, tone: "cand" });
       return {
         lines,
         total: lines.reduce((a, x) => a + x.count, 0),
@@ -420,6 +423,8 @@
       }));
     lines.sort((a, b) => b.count - a.count);
     lines.push({ name: "기권", count: c.abstain || 0, tone: "abstain" });
+    const legacy = (c.approve || 0) + (c.reject || 0);
+    if (legacy) lines.push({ name: "찬성·반대(이전 방식)", count: legacy, tone: "cand" });
     return { lines, total: lines.reduce((a, x) => a + x.count, 0), subject: null };
   }
 
