@@ -1400,7 +1400,7 @@
     if (error || !data) { toast("바꾸지 못했습니다."); return; }
     state.settings = normalizeSettings(data);
     render();
-    toast(next[pos] ? `${pos}을(를) 이번 선거에 포함했습니다.` : `${pos}을(를) 제외했습니다.`);
+    toast(next[pos] ? `‘${pos}’ 직책을 이번 선거에 포함했습니다.` : `‘${pos}’ 직책을 제외했습니다.`);
   }
 
   async function setPositionMode(pos, mode) {
