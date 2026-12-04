@@ -961,6 +961,7 @@ a { color: inherit; }
   }
   .hero-title { font-size: 33px; }
   .hero-org { margin-top: 20px; }
+  .hero-head .status-pill { align-self: flex-start; }
   .hero-info { grid-area: info; align-self: start; }
   .hero-actions { grid-area: actions; align-self: end; padding: 8px 32px 32px; }
   .info-row { padding: 12px 32px; }
