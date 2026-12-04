@@ -29,7 +29,7 @@
     settings: null,
     candidates: [],
     ballot: { step: 1, name: "", code: "", picks: {} },
-    check: { done: false, found: false, at: null, name: "" },
+    check: { done: false, found: false, at: null, name: "", code: "" },
     lastVote: { at: null },
     already: { at: null },
     admin: { authed: false, tab: "settings", results: null, busy: false },
@@ -530,12 +530,12 @@
       <div class="card" style="margin-top:0">
         <div class="field">
           <label for="c-name">이름</label>
-          <input class="input" id="c-name" autocomplete="off" placeholder="예: 김하늘" value="${esc(c.name || state.ballot.name)}">
+          <input class="input" id="c-name" autocomplete="off" placeholder="예: 김하늘" value="${esc(c.done ? c.name : "")}">
         </div>
         <div class="field">
           <label for="c-code">참여코드</label>
           <input class="input code" id="c-code" inputmode="numeric" maxlength="12" autocomplete="off"
-            placeholder="생년월일 6자리" value="${esc(state.ballot.code)}">
+            placeholder="생년월일 6자리" value="${esc(c.done ? c.code : "")}">
         </div>
         <div style="margin-top:18px">
           <button class="btn btn-primary" data-a="check-lookup">${state.busy ? "확인 중…" : "확인하기"}</button>
@@ -841,9 +841,10 @@
       const { data, error } = await sb.from("vote_participants").select("voted_at").eq("voter_hash", h).maybeSingle();
       state.busy = false;
       if (error) { render(); toast("확인 중 문제가 생겼습니다."); return; }
-      state.check = { done: true, found: !!data, at: data ? fmtKST(data.voted_at) : null, name: String(name).trim() };
-      state.ballot.name = String(name).trim();
-      state.ballot.code = String(code).trim();
+      state.check = {
+        done: true, found: !!data, at: data ? fmtKST(data.voted_at) : null,
+        name: String(name).trim(), code: String(code).trim()
+      };
       render();
     } catch (e) {
       state.busy = false;
