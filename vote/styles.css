@@ -659,6 +659,101 @@ a { color: inherit; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* 유권자 번호 (2026-12-05 추가) */
+.voter-row .vnum {
+  flex: 0 0 auto;
+  min-width: 30px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #EDF2FA;
+  color: var(--navy);
+  font-size: 12.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.voter-row .vnum.none {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  color: var(--muted-2);
+  font-weight: 700;
+}
+.roster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 26px;
+}
+.roster-head .btn { width: auto; height: 38px; padding: 0 14px; font-size: 13px; }
+.mini-fill {
+  flex: 0 0 auto;
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  color: var(--navy);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mini-fill:active { background: #F1F4F9; }
+.mini-edit {
+  flex: 0 0 auto;
+  width: 32px; height: 32px;
+  border-radius: 9px;
+  display: grid; place-items: center;
+  color: var(--navy);
+  background: #EEF2F8;
+}
+.mini-edit:active { background: #E2E9F4; }
+.mini-save {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 9px;
+  padding: 8px 12px;
+  background: var(--navy);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.voter-row.editing { gap: 6px; padding-left: 0; }
+.voter-row.editing .input { height: 40px; font-size: 14px; }
+.voter-row.editing .vnum-in { width: 64px; text-align: center; padding: 0 6px; }
+.voter-row.editing .name-in { flex: 1 1 auto; min-width: 0; }
+
+/* 화면 문구 편집 */
+.texts-group { margin-top: 22px; padding-top: 4px; border-top: 1px solid var(--line); }
+.texts-group:first-of-type { border-top: 0; }
+.texts-head {
+  margin: 14px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--navy);
+  letter-spacing: -.01em;
+}
+.texts-group .field { margin-top: 12px; }
+.texts-group .textarea { min-height: 74px; line-height: 1.5; }
+
+/* 첫 화면 하단 안내 2줄 */
+.home-notes {
+  margin: 18px 2px 0;
+  display: grid;
+  gap: 4px;
+}
+.home-notes p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  letter-spacing: -.01em;
 }
 
 /* ---------- 구글 시트 내보내기 ---------- */
